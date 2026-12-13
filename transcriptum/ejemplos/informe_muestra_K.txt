@@ -1,0 +1,34 @@
+TRANSCRIPTUM — INFORME DE RECONSTRUCCIÓN LEXICOGRÁFICA
+Muestra: letra K
+
+Fuentes cotejadas:
+- PDF original: K-L-M-N (Completos)_Extracted_Extracted (1).pdf
+- Transcripción: Word (K).docx
+
+ALCANCE
+Se analizó la única página del PDF y los 16 párrafos no vacíos del DOCX (un encabezado “K” y 15 párrafos de contenido).
+
+RESULTADO ESTRUCTURAL
+- Se identificaron 15 unidades de contenido en el Word.
+- El orden de las entradas coincide con la secuencia visible en las tres columnas del PDF.
+- No se encontró evidencia suficiente de entradas fusionadas en esta muestra.
+- Los cortes de línea del PDF, incluido “Kārŏ lus” al final de renglón, se interpretaron como continuidad tipográfica de la palabra “Kārŏlus”; el Word ya la presenta unida.
+- No se alteró el texto léxico ni se completaron pasajes ilegibles.
+
+FORMATO APLICADO EN EL DOCX DE SALIDA
+- Negrita: lema inicial de cada entrada.
+- Negrita: término de destino después de “Véase”.
+- Cursiva: formas latinas o griegas insertas en el texto explicativo cuando su carácter de término citado es claro.
+- Texto explicativo y abreviaturas: se conservaron en redonda.
+
+OBSERVACIONES Y LÍMITES
+- El PDF es una sola página escaneada; la impresión es muy tenue y la zona inferior está prácticamente ilegible.
+- La muestra no contiene un caso inequívoco de dos entradas pegadas dentro de un mismo párrafo.
+- Este resultado calibra formato y segmentación, pero no valida el motor para diccionarios completos.
+
+CONTEO
+- Encabezados: 1
+- Entradas procesadas: 15
+- Entradas separadas por reconstrucción: 0
+- Cambios de contenido: 0
+- Cambios de formato: negritas y cursivas según los criterios indicados.
