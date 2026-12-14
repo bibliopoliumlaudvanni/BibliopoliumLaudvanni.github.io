@@ -23,12 +23,12 @@ async function pdfPages(file){
   status("Lectura PDF: página "+n+" de "+pdf.numPages+" · "+Math.round(n/pdf.numPages*100)+"%");
   const p=await pdf.getPage(n),tc=await p.getTextContent();let t=tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
   if(t.length<45){if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{if(m.status==="recognizing text")status("OCR página "+n+" · "+Math.round(m.progress*100)+"%")}});const vp=p.getViewport({scale:+$("scale").value||2}),c=document.createElement("canvas");c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;t=(await worker.recognize(c)).data.text||"";c.width=c.height=1;ocr++}
-  pages.push({page:n,text:t,tokens:words(t).join(" ")});if(n%5===0)await new Promise(r=>setTimeout(r,0));
+  const w=words(t),terms=new Set(w);for(let j=0;j<w.length-1;j++)terms.add(w[j]+" "+w[j+1]);for(let j=0;j<w.length-2;j++)terms.add(w[j]+" "+w[j+1]+" "+w[j+2]);pages.push({page:n,terms});if(n%5===0)await new Promise(r=>setTimeout(r,0));
  }
  if(worker)await worker.terminate();return {pages,total:pdf.numPages,ocr};
 }
 function segment(paras,pages){
- const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const q=words(p.lemma).join(" "),hits=pages.filter(pg=>pg.tokens.includes(q)||pg.tokens.includes(words(p.lemma)[0])).map(pg=>pg.page);return {...p,pages:hits,match:hits.length?"lemma-token-found":"not-found"}});
+ const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const w=words(p.lemma),q=w.join(" "),hits=pages.filter(pg=>pg.terms.has(q)||pg.terms.has(w[0])).map(pg=>pg.page);return {...p,pages:hits,match:hits.length?"lemma-token-found":"not-found"}});
  const unmarked=paras.filter(p=>!p.heading&&!p.lemma&&p.text.length>25),multi=entries.filter(e=>e.boldRuns.length>1);
  return {entries,unmarked,multi,paragraphs:paras.length};
 }
