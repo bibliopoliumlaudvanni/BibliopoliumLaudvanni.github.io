@@ -121,7 +121,7 @@ def extract_pdf_range(
                 structured_blocks,
                 float(page.rect.width),
             )
-            ordered_column_text = "\\n\\n".join(
+            ordered_column_text = "\n\n".join(
                 column["text"] for column in columns if column["text"].strip()
             )
             pages.append({
