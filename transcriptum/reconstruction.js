@@ -34,7 +34,7 @@ function updateProgressMeta(p){
 function db(){return new Promise((ok,no)=>{const q=indexedDB.open(DB,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})}
 async function get(key){const d=await db();return new Promise((ok,no)=>{const q=d.transaction(STORE).objectStore(STORE).get(key);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>no(q.error)})}
 async function put(key,value){const d=await db();return new Promise((ok,no)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,key);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
-function fingerprint(file){return norm(file.name)+"|"+file.size+"|"+(file.lastModified||0)}
+function fingerprint(file){return norm(file.name)+"|"+file.size+"|"+(file.type||"application/pdf")}
 function paragraphText(p){return [...p.getElementsByTagNameNS(W,"t")].map(x=>x.textContent).join("").replace(/\s+/g," ").trim()}
 function isBold(r){const pr=r.getElementsByTagNameNS(W,"rPr")[0];if(!pr)return false;const b=pr.getElementsByTagNameNS(W,"b")[0]||pr.getElementsByTagNameNS(W,"bCs")[0];return !!b&&b.getAttributeNS(W,"val")!=="0"}
 function parseDocx(xml){
