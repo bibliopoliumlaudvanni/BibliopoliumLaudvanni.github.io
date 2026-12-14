@@ -42,8 +42,12 @@ async function refreshVaultStatus(){
   const db=await vaultDb();
   const word=await new Promise((resolve,reject)=>{const q=db.transaction(VAULT_STORE).objectStore(VAULT_STORE).get(VAULT_DOCX_KEY);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error)});
   $("vaultDocxStatus").textContent=word
-   ?"Word encontrado en esta carpeta: "+word.name+" · "+(word.size/1024/1024).toFixed(1)+" MB. Pulsa «Abrir Word guardado» para usarlo."
+   ?"Word encontrado en esta carpeta: "+word.name+" · "+(word.size/1024/1024).toFixed(1)+" MB."
    :"No se encontró un Word guardado en este navegador.";
+  if(pdf){pdfFile=new File([pdf.blob],pdf.name,{type:pdf.type||"application/pdf"});$("pdfn").textContent=pdf.name+" · carpeta local de TRANSCRIPTUM";}
+  if(word){docFile=new File([word.blob],word.name,{type:word.type||"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});$("docxn").textContent=word.name+" · carpeta local de TRANSCRIPTUM";}
+  ready();
+  if(pdf&&word){$("vaultStatus").textContent="PDF y Word recuperados automáticamente del almacenamiento local. Ya están listos para procesar.";$("vaultDocxStatus").textContent="Word recuperado automáticamente. Ya está listo para procesar."}
  }catch(e){
   $("vaultStatus").textContent="No se pudo comprobar el almacenamiento local: "+e.message;
   $("vaultDocxStatus").textContent="No se pudo comprobar el almacenamiento local.";
