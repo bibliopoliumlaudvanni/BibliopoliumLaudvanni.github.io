@@ -11,16 +11,16 @@ const words=s=>norm(s).match(/[\p{L}\p{M}\p{N}]+(?:[-’'][\p{L}\p{M}\p{N}]+)*/g
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const status=s=>{$("status").textContent=s};
 function progress(p,label,detail){const n=Math.max(0,Math.min(100,Math.round(p)));updateProgressMeta(n);const fill=$("progressFill"),pct=$("progressPercent"),track=$("progressTrack"),lab=$("progressLabel"),det=$("progressDetail");if(fill)fill.style.width=n+"%";if(pct)pct.textContent=n+"%";if(track)track.setAttribute("aria-valuenow",String(n));if(lab&&label)lab.textContent=label;if(det&&detail!==undefined)det.textContent=detail;}
-let result=null,startedAt=0,lastProgress=0,lastProgressAt=0,progressRate=0;
+let result=null,startedAt=0,lastProgress=0,lastProgressAt=0,progressRate=0,activePdfBytes=0;
 function formatBytes(bytes){if(!Number.isFinite(bytes)||bytes<=0)return "—";const units=["B","KB","MB","GB"];let n=bytes,i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i===0?0:2)+" "+units[i]}
 function formatDuration(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";seconds=Math.round(seconds);const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")}
 function updateProgressMeta(p){
- const pdfSize=pdfFile?.size||0,wordSize=docFile?.size||0,total=pdfSize+wordSize,elapsed=startedAt?((Date.now()-startedAt)/1000):0;
+ const pdfSize=pdfFile?.size||0,wordSize=docFile?.size||0,total=pdfSize+wordSize,workPdfSize=activePdfBytes||pdfSize,workTotal=workPdfSize+wordSize,elapsed=startedAt?((Date.now()-startedAt)/1000):0;
  const set=(id,value)=>{const el=$(id);if(el)el.textContent=value};
  set("progressPdfSize",formatBytes(pdfSize));set("progressWordSize",formatBytes(wordSize));set("progressTotalSize",formatBytes(total));set("progressElapsed",formatDuration(elapsed));
  // Estimación del volumen examinado: Word al inicio y PDF según páginas recorridas.
  const pdfFraction=p<=5?0:p>=92?1:Math.max(0,Math.min(1,(p-5)/87));
- const done=Math.min(total,(p>=3?wordSize:0)+pdfSize*pdfFraction),left=Math.max(0,total-done);
+ const done=Math.min(workTotal,(p>=3?wordSize:0)+workPdfSize*pdfFraction),left=Math.max(0,workTotal-done);
  set("progressDataDone",formatBytes(done));set("progressDataLeft",p>=100?"0 B":formatBytes(left));
  if(p>=100){set("progressEta","Completado");set("progressRate","100%");set("progressSpeed","—");return}
  if(p>lastProgress&&lastProgressAt&&elapsed>0){const dt=(Date.now()-lastProgressAt)/1000,rate=(p-lastProgress)/Math.max(dt,.1);if(rate>0&&rate<20)progressRate=progressRate?progressRate*.7+rate*.3:rate}
@@ -50,7 +50,7 @@ async function extractPages(file,fp,pageLimit){
  // Procesamiento por bloques: se guarda cada bloque y se libera OCR/PDF.js antes de continuar.
  const bytes=new Uint8Array(await file.arrayBuffer());
  const pdf=await pdfjsLib.getDocument({data:bytes,disableAutoFetch:true,disableStream:true}).promise;
- const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(pageLimit)||15)),index=new Map();let worker=null,ocrPages=0,reused=0;
+ const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(pageLimit)||15)),index=new Map();activePdfBytes=Math.ceil(file.size*(total/pdfTotal));updateProgressMeta(5);let worker=null,ocrPages=0,reused=0;
  const database=await db(),pending=[];let cachedPages=new Map();
  const loadCacheChunk=async(start,end)=>{
   cachedPages=new Map();
@@ -180,7 +180,7 @@ async function makeDocx(a){
 }
 run.onclick=async()=>{
  if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
- run.disabled=true;dl.disabled=rep.disabled=true;startedAt=Date.now();lastProgress=0;lastProgressAt=startedAt;progressRate=0;progress(1,"Preparando análisis","Abriendo los dos documentos…");
+ run.disabled=true;dl.disabled=rep.disabled=true;activePdfBytes=0;startedAt=Date.now();lastProgress=0;lastProgressAt=startedAt;progressRate=0;progress(1,"Preparando análisis","Abriendo los dos documentos…");
  try{
   status("Leyendo estructura XML del DOCX…");progress(3,"Lectura del Word","Analizando párrafos, estilos y negritas…");
   const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
