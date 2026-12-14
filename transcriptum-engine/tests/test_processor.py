@@ -5,7 +5,33 @@ from pathlib import Path
 import fitz
 from docx import Document
 
+from app.layout import assign_blocks_to_columns, detect_column_regions
 from app.processor import extract_pdf_range, extract_word_structure, process_job
+
+
+class LayoutTests(unittest.TestCase):
+    def test_detects_two_columns_from_whitespace_gutter(self):
+        blocks = [
+            {"bbox": [40, 50, 240, 100], "text": "left top"},
+            {"bbox": [40, 120, 240, 170], "text": "left bottom"},
+            {"bbox": [340, 50, 550, 100], "text": "right top"},
+            {"bbox": [340, 120, 550, 170], "text": "right bottom"},
+        ]
+        regions = detect_column_regions(blocks, 600)
+        self.assertEqual(len(regions), 2)
+        self.assertLess(regions[0][1], regions[1][0])
+
+    def test_assigns_blocks_and_keeps_wide_heading_separate(self):
+        blocks = [
+            {"bbox": [40, 10, 560, 35], "text": "FULL WIDTH HEADING"},
+            {"bbox": [40, 50, 240, 100], "text": "left"},
+            {"bbox": [340, 50, 550, 100], "text": "right"},
+        ]
+        columns, spanning = assign_blocks_to_columns(blocks, 600)
+        self.assertEqual(len(columns), 2)
+        self.assertEqual(columns[0]["text"], "left")
+        self.assertEqual(columns[1]["text"], "right")
+        self.assertEqual(spanning[0]["text"], "FULL WIDTH HEADING")
 
 
 class ProcessorTests(unittest.TestCase):
@@ -17,6 +43,7 @@ class ProcessorTests(unittest.TestCase):
         pdf = fitz.open()
         page = pdf.new_page()
         page.insert_text((72, 72), "AMICITIA, ae, f. Amistad y afecto.")
+        page.insert_text((330, 72), "AMOR, oris, m. Amor y afecto.")
         pdf.save(self.pdf_path)
         pdf.close()
 
@@ -41,8 +68,10 @@ class ProcessorTests(unittest.TestCase):
         )
         self.assertEqual(result["pdf_page_count"], 1)
         self.assertEqual(result["selected_range"], {"start": 1, "end": 1})
-        self.assertTrue(result["pages"][0]["text_layer_present"])
-        self.assertIn("AMICITIA", result["pages"][0]["text"])
+        page = result["pages"][0]
+        self.assertTrue(page["text_layer_present"])
+        self.assertIn("AMICITIA", page["text"])
+        self.assertEqual(page["column_count_estimate"], 2)
         self.assertEqual(result["pages_requiring_ocr"], [])
         self.assertTrue(updates)
 
