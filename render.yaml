@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: transcriptum-engine
+    runtime: docker
+    repo: https://github.com/bibliopoliumlaudvanni/BibliopoliumLaudvanni.github.io
+    branch: engine/python-backend
+    rootDir: transcriptum-engine
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    plan: 1c-2g
+    region: ohio
+    healthCheckPath: /health
+    maxShutdownDelaySeconds: 120
+    autoDeployTrigger: commit
+    envVars:
+      - key: TRANSCRIPTUM_DATA_DIR
+        value: /var/data
+      - key: TRANSCRIPTUM_API_KEY
+        generateValue: true
+      - key: TRANSCRIPTUM_ALLOWED_ORIGINS
+        value: https://bibliopoliumlaudvanni.github.io
+      - key: TRANSCRIPTUM_MAX_UPLOAD_MB
+        value: "250"
+      - key: TRANSCRIPTUM_MAX_PAGES_PER_JOB
+        value: "30"
+    disk:
+      name: transcriptum-data
+      mountPath: /var/data
+      sizeGB: 10
