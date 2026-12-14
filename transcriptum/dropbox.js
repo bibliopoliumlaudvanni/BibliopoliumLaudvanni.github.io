@@ -9,6 +9,8 @@ const TOKEN_STORE="transcriptum_dropbox_access_token";
 const STATE_STORE="transcriptum_dropbox_oauth_state";
 const VERIFIER_STORE="transcriptum_dropbox_pkce_verifier";
 const FOLDER="/Biblioporium Transcriptum";
+// Los documentos están en el namespace personal confirmado de Dropbox.
+const PATH_ROOT=JSON.stringify({".tag":"namespace_id","namespace_id":"14282840081"});
 const PDF_NAME="Blanquez F. Agustin. Diccionario latino-español.pdf";
 const DOCX_NAME="Blanquez_diccionario_A-Z_completo.docx";
 const REDIRECT=location.origin+location.pathname;
@@ -44,7 +46,7 @@ async function exchangeCode(){
  }catch(e){status("No se pudo completar la conexión: "+e.message)}
 }
 async function api(path,body){
- const r=await fetch("https://api.dropboxapi.com/2/"+path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},body:JSON.stringify(body)});
+ const r=await fetch("https://api.dropboxapi.com/2/"+path,{method:"POST",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json","Dropbox-API-Path-Root":PATH_ROOT},body:JSON.stringify(body)});
  const d=await r.json();if(!r.ok)throw new Error(d.error_summary||d.error||("Dropbox API "+r.status));return d;
 }
 async function findFiles(){
@@ -63,7 +65,7 @@ async function findFiles(){
 }
 async function downloadFile(file){
  const path=file.id||file.path_lower||file.path_display;
- const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+token,"Dropbox-API-Arg":JSON.stringify({path})}});
+ const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+token,"Dropbox-API-Arg":JSON.stringify({path}),"Dropbox-API-Path-Root":PATH_ROOT}});
  if(!r.ok){let t="";try{t=await r.text()}catch{}throw new Error("No se pudo descargar el archivo ("+r.status+"): "+t.slice(0,180))}
  return await r.blob();
 }
