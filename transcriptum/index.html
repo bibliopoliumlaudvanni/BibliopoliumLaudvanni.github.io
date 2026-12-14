@@ -7,6 +7,7 @@
 <footer class="muted">Versión experimental. La comparación léxica no equivale a una colación crítica. La segmentación de entradas fusionadas requiere calibración con más páginas. El DOCX exportado es un borrador y puede no conservar todos los estilos complejos del original.</footer></main>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script><script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.8.0/mammoth.browser.min.js"></script><script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script><script>
 
+const $=id=>document.getElementById(id);let pdfFile=null,docFile=null,pdfText="",wordText="",issues=[];
 const VAULT_DB="transcriptum-vault",VAULT_STORE="documents",VAULT_KEY="original-pdf-plain";
 let vaultPdf=null;
 $("workToggle").onclick=()=>{$("workPanel").classList.toggle("hidden")};
@@ -19,7 +20,6 @@ $("vaultSave").onclick=async()=>{if(!vaultPdf){$("vaultStatus").textContent="Pri
 $("vaultOpen").onclick=async()=>{try{$("vaultOpen").disabled=true;$("vaultStatus").textContent="Buscando el PDF en la carpeta local…";const item=await vaultGet();if(!item)throw new Error("Todavía no hay un PDF guardado.");pdfFile=new File([item.blob],item.name,{type:item.type||"application/pdf"});$("pdfn").textContent=item.name+" · carpeta local de TRANSCRIPTUM";$("pdf").value="";ready();$("vaultStatus").textContent="PDF abierto y listo para el análisis."}catch(e){$("vaultStatus").textContent=e.message}finally{$("vaultOpen").disabled=false}};
 $("vaultDelete").onclick=async()=>{if(!confirm("¿Eliminar el PDF guardado en la carpeta local de TRANSCRIPTUM?"))return;try{await vaultDelete();$("vaultStatus").textContent="PDF eliminado de la carpeta local.";pdfFile=null;$("pdfn").textContent="";ready()}catch(e){$("vaultStatus").textContent="No se pudo eliminar: "+e.message}};
 pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
-const $=id=>document.getElementById(id);let pdfFile=null,docFile=null,pdfText="",wordText="",issues=[];
 function ready(){$("run").disabled=!(pdfFile&&docFile)}
 $("pdf").onchange=e=>{pdfFile=e.target.files[0]||null;$("pdfn").textContent=pdfFile?.name||"";ready()};
 $("docx").onchange=e=>{docFile=e.target.files[0]||null;$("docxn").textContent=docFile?.name||"";ready()};
