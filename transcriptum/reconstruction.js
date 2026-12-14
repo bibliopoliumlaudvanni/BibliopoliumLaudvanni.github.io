@@ -10,8 +10,20 @@ const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLo
 const words=s=>norm(s).match(/[\p{L}\p{M}\p{N}]+(?:[-’'][\p{L}\p{M}\p{N}]+)*/gu)||[];
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const status=s=>{$("status").textContent=s};
-function progress(p,label,detail){const n=Math.max(0,Math.min(100,Math.round(p)));const fill=$("progressFill"),pct=$("progressPercent"),track=$("progressTrack"),lab=$("progressLabel"),det=$("progressDetail");if(fill)fill.style.width=n+"%";if(pct)pct.textContent=n+"%";if(track)track.setAttribute("aria-valuenow",String(n));if(lab&&label)lab.textContent=label;if(det&&detail!==undefined)det.textContent=detail;}
-let result=null;
+function progress(p,label,detail){const n=Math.max(0,Math.min(100,Math.round(p)));updateProgressMeta(n);const fill=$("progressFill"),pct=$("progressPercent"),track=$("progressTrack"),lab=$("progressLabel"),det=$("progressDetail");if(fill)fill.style.width=n+"%";if(pct)pct.textContent=n+"%";if(track)track.setAttribute("aria-valuenow",String(n));if(lab&&label)lab.textContent=label;if(det&&detail!==undefined)det.textContent=detail;}
+let result=null,startedAt=0,lastProgress=0,lastProgressAt=0,progressRate=0;
+function formatBytes(bytes){if(!Number.isFinite(bytes)||bytes<=0)return "—";const units=["B","KB","MB","GB"];let n=bytes,i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i===0?0:2)+" "+units[i]}
+function formatDuration(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";seconds=Math.round(seconds);const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")}
+function updateProgressMeta(p){
+ const pdfSize=pdfFile?.size||0,wordSize=docFile?.size||0,elapsed=startedAt?((Date.now()-startedAt)/1000):0;
+ const set=(id,value)=>{const el=$(id);if(el)el.textContent=value};
+ set("progressPdfSize",formatBytes(pdfSize));set("progressWordSize",formatBytes(wordSize));set("progressTotalSize",formatBytes(pdfSize+wordSize));set("progressElapsed",formatDuration(elapsed));
+ if(p>=100){set("progressEta","Completado");set("progressRate","100%");return}
+ if(p>lastProgress&&lastProgressAt&&elapsed>0){const dt=(Date.now()-lastProgressAt)/1000,rate=(p-lastProgress)/Math.max(dt,.1);if(rate>0&&rate<20)progressRate=progressRate?progressRate*.7+rate*.3:rate}
+ if(p>lastProgress){lastProgress=p;lastProgressAt=Date.now()}
+ set("progressRate",progressRate>0?(progressRate*60).toFixed(1)+" puntos/min":"Calculando…");
+ set("progressEta",p>=8&&progressRate>0?formatDuration((100-p)/progressRate):"Aún calculando…");
+}
 function db(){return new Promise((ok,no)=>{const q=indexedDB.open(DB,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})}
 async function get(key){const d=await db();return new Promise((ok,no)=>{const q=d.transaction(STORE).objectStore(STORE).get(key);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>no(q.error)})}
 async function put(key,value){const d=await db();return new Promise((ok,no)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,key);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
@@ -113,7 +125,7 @@ async function makeDocx(a){
 }
 run.onclick=async()=>{
  if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
- run.disabled=true;dl.disabled=rep.disabled=true;progress(1,"Preparando análisis","Abriendo los dos documentos…");
+ run.disabled=true;dl.disabled=rep.disabled=true;startedAt=Date.now();lastProgress=0;lastProgressAt=startedAt;progressRate=0;progress(1,"Preparando análisis","Abriendo los dos documentos…");
  try{
   status("Leyendo estructura XML del DOCX…");progress(3,"Lectura del Word","Analizando párrafos, estilos y negritas…");
   const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
