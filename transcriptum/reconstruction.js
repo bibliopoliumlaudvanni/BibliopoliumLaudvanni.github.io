@@ -76,7 +76,7 @@ async function extractPages(file,fp){
    await new Promise(resolve=>setTimeout(resolve,0));
   }
  }
- await flush();cachedPages.clear();if(worker)await worker.terminate();database.close();
+ await flush();cachedPages.clear();if(worker)await worker.terminate();await pdf.cleanup();await pdf.destroy();database.close();
  return {index,total:pdf.numPages,ocrPages,reused};
 }
 function compareEntry(text,pages,index){
