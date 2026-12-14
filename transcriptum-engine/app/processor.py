@@ -9,6 +9,8 @@ from docx.oxml.text.paragraph import CT_P
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from .layout import assign_blocks_to_columns
+
 
 ProgressCallback = Callable[[int, str], None]
 
@@ -115,9 +117,21 @@ def extract_pdf_range(
                         "spans": spans,
                     })
 
+            columns, spanning_blocks = assign_blocks_to_columns(
+                structured_blocks,
+                float(page.rect.width),
+            )
+            ordered_column_text = "\\n\\n".join(
+                column["text"] for column in columns if column["text"].strip()
+            )
             pages.append({
                 "page": page_number,
+                "page_size": [round(page.rect.width, 2), round(page.rect.height, 2)],
                 "text": text,
+                "reading_order_text": ordered_column_text or text,
+                "column_count_estimate": len(columns),
+                "columns": columns,
+                "spanning_blocks": spanning_blocks,
                 "word_count_estimate": len(text.split()),
                 "text_layer_present": len(text.strip()) >= 30,
                 "ocr_required": len(text.strip()) < 30,
