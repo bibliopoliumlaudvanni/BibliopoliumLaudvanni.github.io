@@ -4,6 +4,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const APPKEY_STORE="transcriptum_dropbox_app_key";
+const DEFAULT_APP_KEY="7v5vqcgextjwdre";
 const TOKEN_STORE="transcriptum_dropbox_access_token";
 const STATE_STORE="transcriptum_dropbox_oauth_state";
 const VERIFIER_STORE="transcriptum_dropbox_pkce_verifier";
@@ -16,7 +17,7 @@ function status(s){const n=$("dbxStatus");if(n)n.textContent=s}
 function b64url(bytes){let s="";bytes.forEach(x=>s+=String.fromCharCode(x));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 async function digest(s){return await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))}
 function randomString(n=64){const a=new Uint8Array(n);crypto.getRandomValues(a);return b64url(a)}
-function appKey(){return ($("dbxAppKey")?.value||localStorage.getItem(APPKEY_STORE)||"").trim()}
+function appKey(){return ($("dbxAppKey")?.value||localStorage.getItem(APPKEY_STORE)||DEFAULT_APP_KEY).trim()}
 async function connect(){
  const key=appKey();if(!key){status("Primero introduce el App key de tu aplicación Dropbox.");return}
  localStorage.setItem(APPKEY_STORE,key);
@@ -86,7 +87,7 @@ async function importFiles(){
 }
 function disconnect(){token="";sessionStorage.removeItem(TOKEN_STORE);window.__transcriptumDropboxFiles=null;status("Sesión de Dropbox desconectada de este navegador.")}
 function init(){
- const key=localStorage.getItem(APPKEY_STORE);if(key&&$("dbxAppKey"))$("dbxAppKey").value=key;
+ const key=localStorage.getItem(APPKEY_STORE)||DEFAULT_APP_KEY;if($("dbxAppKey"))$("dbxAppKey").value=key;localStorage.setItem(APPKEY_STORE,key);
  if(token)status("Hay una sesión de Dropbox activa en esta pestaña. Pulsa «Buscar documentos».");
  $("dbxConnect")?.addEventListener("click",connect);
  $("dbxFind")?.addEventListener("click",findFiles);
