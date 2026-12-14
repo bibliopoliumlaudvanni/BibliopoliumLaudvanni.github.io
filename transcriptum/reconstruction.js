@@ -47,8 +47,10 @@ function parseDocx(xml){
 }
 function exactPages(lemma,index){const q=norm(lemma);if(!q||q.length<2)return[];const re=new RegExp("(^|[^\\p{L}\\p{N}])"+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");const found=[];for(const [page,text] of index)if(re.test(text))found.push(page);return found}
 async function extractPages(file,fp){
- const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer()),disableAutoFetch:true,disableStream:true}).promise;
- const index=new Map();let worker=null,ocrPages=0,reused=0;
+ // Procesamiento por bloques: se guarda cada bloque y se libera OCR/PDF.js antes de continuar.
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ const pdf=await pdfjsLib.getDocument({data:bytes,disableAutoFetch:true,disableStream:true}).promise;
+ const total=pdf.numPages,index=new Map();let worker=null,ocrPages=0,reused=0;
  const database=await db(),pending=[];let cachedPages=new Map();
  const loadCacheChunk=async(start,end)=>{
   cachedPages=new Map();
@@ -67,36 +69,51 @@ async function extractPages(file,fp){
    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
   });
  };
- for(let n=1;n<=pdf.numPages;n++){
-  if((n-1)%25===0)await loadCacheChunk(n,Math.min(pdf.numPages,n+24));
-  let text=cachedPages.get(n)||"";
-  if(cachedPages.has(n)){reused++}else{
-   const page=await pdf.getPage(n),tc=await page.getTextContent();
-   text=tc.items.map(x=>x.str).join(" ").replace(/\\s+/g," ").trim();
-   if(text.length<60){
-    if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{
-     if(m.status==="recognizing text"){status("OCR de la página "+n+" de "+pdf.numPages+"…");progress(5+(n/pdf.numPages)*85,"Cotejo del PDF","OCR en página "+n+" · "+Math.round(m.progress*100)+"% de esta página.")}
-    }});
-    const baseVp=page.getViewport({scale:1}),requested=Number($("scale").value)||2,scale=Math.min(requested,1100/Math.max(baseVp.width,baseVp.height)),vp=page.getViewport({scale}),canvas=document.createElement("canvas");
-    canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
-    await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
-    text=(await worker.recognize(canvas)).data.text||"";
-    canvas.width=canvas.height=1;ocrPages++;
+ try{
+  for(let blockStart=1;blockStart<=total;blockStart+=10){
+   const blockEnd=Math.min(total,blockStart+9);
+   await loadCacheChunk(blockStart,blockEnd);
+   for(let n=blockStart;n<=blockEnd;n++){
+    let text=cachedPages.get(n)||"";
+    if(cachedPages.has(n)){reused++}else{
+     const page=await pdf.getPage(n);
+     try{
+      const tc=await page.getTextContent();
+      text=tc.items.map(x=>x.str).join(" ").replace(/\\s+/g," ").trim();
+      if(text.length<60){
+       if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{
+        if(m.status==="recognizing text"){status("OCR de la página "+n+" de "+total+"…");progress(5+(n/total)*85,"Cotejo del PDF","Bloque "+blockStart+"–"+blockEnd+" · OCR página "+n+" · "+Math.round(m.progress*100)+"% de esta página.")}}
+       });
+       const baseVp=page.getViewport({scale:1}),requested=Number($("scale").value)||2,scale=Math.min(requested,900/Math.max(baseVp.width,baseVp.height)),vp=page.getViewport({scale}),canvas=document.createElement("canvas");
+       canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
+       try{
+        await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
+        text=(await worker.recognize(canvas)).data.text||"";
+       }finally{canvas.width=canvas.height=1}
+       ocrPages++;
+      }
+     }finally{page.cleanup()}
+     pending.push({key:CACHE_PREFIX+fp+":"+n,value:{text,savedAt:Date.now()}});
+    }
+    index.set(n,norm(text));
+    if(pending.length>=10)await flush();
    }
-   page.cleanup();
-   pending.push({key:CACHE_PREFIX+fp+":"+n,value:{text,savedAt:Date.now()}});
-   if(pending.length>=20)await flush();
+   await flush();
+   cachedPages.clear();
+   if(worker){await worker.terminate();worker=null}
+   try{await pdf.cleanup()}catch(_){}
+   const pct=5+(blockEnd/total)*85;
+   status("Bloque guardado: páginas "+blockStart+"–"+blockEnd+" de "+total+".");
+   progress(pct,"Cotejo del PDF","Bloque "+blockStart+"–"+blockEnd+" de "+total+" · "+reused+" recuperadas · "+ocrPages+" con OCR. Bloque guardado; memoria temporal liberada.");
+   await new Promise(resolve=>setTimeout(resolve,120));
   }
-  index.set(n,norm(text));
-  if(n%5===0||n===pdf.numPages){
-   const pct=5+(n/pdf.numPages)*85;
-   status("Cotejando PDF: página "+n+" de "+pdf.numPages+".");
-   progress(pct,"Cotejo del PDF",n+" de "+pdf.numPages+" páginas · "+reused+" recuperadas · "+ocrPages+" con OCR.");
-   await new Promise(resolve=>setTimeout(resolve,0));
-  }
+ }finally{
+  if(worker)try{await worker.terminate()}catch(_){}
+  cachedPages.clear();
+  try{await pdf.destroy()}catch(_){}
+  database.close();
  }
- await flush();cachedPages.clear();if(worker)await worker.terminate();await pdf.cleanup();await pdf.destroy();database.close();
- return {index,total:pdf.numPages,ocrPages,reused};
+ return {index,total,ocrPages,reused};
 }
 function compareEntry(text,pages,index){
  const ts=[...new Set(words(text).filter(x=>x.length>=3))];if(!ts.length||!pages.length)return {page:null,coverage:0,missing:ts.slice(0,30)};
