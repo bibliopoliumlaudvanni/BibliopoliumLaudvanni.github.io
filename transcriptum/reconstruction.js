@@ -29,7 +29,7 @@ async function pdfPages(file){
 }
 function segment(paras,pages){
  const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const w=words(p.lemma),q=w.join(" "),exact=pages.filter(pg=>pg.terms.has(q)).map(pg=>pg.page),loose=exact.length?exact:pages.filter(pg=>pg.terms.has(w[0])).map(pg=>pg.page);return {...p,pages:loose,match:exact.length?"phrase-found":loose.length?"first-token-only":"not-found"}});
- const unmarked=paras.filter(p=>!p.heading&&!p.lemma&&p.text.length>25),multi=entries.filter(e=>e.boldRuns.length>1);
+ const unmarked=paras.filter(p=>!p.heading&&!p.lemma&&p.text.length>25),multi=paras.filter(p=>p.boldRuns.length>1);
  return {entries,unmarked,multi,paragraphs:paras.length};
 }
 function para(t,b=false){return '<w:p><w:pPr><w:spacing w:after="100"/></w:pPr><w:r>'+(b?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+esc(t)+'</w:t></w:r></w:p>'}
