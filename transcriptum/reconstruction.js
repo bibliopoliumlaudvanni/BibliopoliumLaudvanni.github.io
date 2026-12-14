@@ -47,11 +47,17 @@ async function extractPages(file,fp){
  if(worker)await worker.terminate();
  return {index,total:pdf.numPages,ocrPages,reused};
 }
+function compareEntry(text,pages,index){
+ const ts=[...new Set(words(text).filter(x=>x.length>=3))];if(!ts.length||!pages.length)return {page:null,coverage:0,missing:ts.slice(0,30)};
+ let best={page:null,coverage:0,missing:ts};
+ for(const page of pages){const joined=[page-1,page,page+1].filter(n=>index.has(n)).map(n=>index.get(n)).join(" ");const have=new Set(words(joined));const missing=ts.filter(t=>!have.has(t));const coverage=Math.round((ts.length-missing.length)/ts.length*100);if(coverage>best.coverage)best={page,coverage,missing:missing.slice(0,30)}}
+ return best;
+}
 function segment(paras,pdf){
  const entries=[],unmarked=[],multi=[];
  for(const p of paras){
   if(p.heading)continue;
-  if(p.lemma){const pages=exactPages(p.lemma,pdf.index);entries.push({...p,pages,confidence:pages.length?"PDF-exact-lemma":"unverified"});}
+  if(p.lemma){const pages=exactPages(p.lemma,pdf.index),comparison=compareEntry(p.text,pages,pdf.index);entries.push({...p,pages,comparison,confidence:pages.length?"PDF-exact-lemma":"unverified"});}
   else if(p.text.length>25)unmarked.push(p);
   if(p.boldRuns.length>1){
    const candidates=p.boldRuns.slice(1).map(r=>({lemma:r.text.trim(),pages:exactPages(r.text.trim(),pdf.index)}));
@@ -65,7 +71,7 @@ async function makeDocx(a){
  const zip=await JSZip.loadAsync(await docFile.arrayBuffer()),f=zip.file("word/document.xml");if(!f)throw Error("DOCX sin word/document.xml");
  let xml=await f.async("string"),close=xml.lastIndexOf("</w:body>"),sect=xml.lastIndexOf("<w:sectPr"),body=sect>=0?sect:close;if(body<0)throw Error("No se encontró el cuerpo del Word.");
  const rows=[xmlPara("TRANSCRIPTUM · REGISTRO DE RECONSTRUCCIÓN",true),xmlPara("El cuerpo original se conserva íntegro. Este registro documenta límites y cotejos respaldados por coincidencia exacta de lema en el PDF; las señales dudosas no se aplican automáticamente."),xmlPara("RESUMEN",true),xmlPara("Párrafos examinados: "+a.paragraphs+" · Lemas estructurales: "+a.entries.length+" · Lemas hallados exactamente en PDF: "+a.entries.filter(x=>x.pages.length).length+" · Sin confirmación: "+a.entries.filter(x=>!x.pages.length).length),xmlPara("LEMAS ESTRUCTURALES Y PÁGINAS",true)];
- for(const e of a.entries)rows.push(xmlPara(e.lemma+" — "+(e.pages.length?"PDF p. "+e.pages.join(", "):"SIN CORRESPONDENCIA EXACTA")));
+ for(const e of a.entries)rows.push(xmlPara(e.lemma+" — "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo textual aproximado "+e.comparison.coverage+"% · página candidata "+(e.comparison.page||"sin determinar"):"SIN CORRESPONDENCIA EXACTA")+(e.comparison.missing.length?" · términos no localizados: "+e.comparison.missing.join(", "):"")));
  rows.push(xmlPara("PÁRRAFOS CON POSIBLES ENTRADAS FUSIONADAS",true));
  for(const p of a.multi)rows.push(xmlPara("Párrafo "+p.index+" · "+p.candidates.map(c=>c.lemma+" ["+(c.pages.length?"PDF p. "+c.pages.join(", "):"sin cotejo") +"]").join(" ; ")+" · "+p.text.slice(0,700)));
  rows.push(xmlPara("PÁRRAFOS SIN LEMA INICIAL EN NEGRITA",true));
@@ -86,7 +92,7 @@ run.onclick=async()=>{
   $("stats").textContent="PDF: "+pdf.total+" páginas · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
   $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
   $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
-  $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", "):"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
+  $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo "+e.comparison.coverage+"%":"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
   $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;
   status("Cotejo terminado. No se aplicaron divisiones dudosas: están identificadas para reconstrucción segura.");
  }catch(e){status("Error durante el procesamiento: "+(e.message||e))}
