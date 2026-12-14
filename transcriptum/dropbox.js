@@ -4,7 +4,7 @@
 "use strict";
 const $=id=>document.getElementById(id);
 const APPKEY_STORE="transcriptum_dropbox_app_key";
-const DEFAULT_APP_KEY="7v5vqcgextjwdre";
+const DEFAULT_APP_KEY="pottzy4z36bvilj";
 const TOKEN_STORE="transcriptum_dropbox_access_token";
 const STATE_STORE="transcriptum_dropbox_oauth_state";
 const VERIFIER_STORE="transcriptum_dropbox_pkce_verifier";
@@ -61,7 +61,8 @@ async function findFiles(){
   status("Los dos documentos están localizados. Pulsa «Importar desde Dropbox» para cargarlos en los visores.");
  }catch(e){status("Error al buscar: "+e.message)}
 }
-async function downloadFile(path){
+async function downloadFile(file){
+ const path=file.id||file.path_lower||file.path_display;
  const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+token,"Dropbox-API-Arg":JSON.stringify({path})}});
  if(!r.ok){let t="";try{t=await r.text()}catch{}throw new Error("No se pudo descargar el archivo ("+r.status+"): "+t.slice(0,180))}
  return await r.blob();
@@ -71,10 +72,10 @@ async function importFiles(){
  $("dbxImport").disabled=true;
  try{
   status("Descargando PDF original desde Dropbox…");
-  const pb=await downloadFile(f.pdf.path_lower);
+  const pb=await downloadFile(f.pdf);
   if(pb.size<1000)throw new Error("El PDF descargado parece incompleto.");
   status("PDF recibido ("+(pb.size/1048576).toFixed(1)+" MB). Descargando Word…");
-  const wb=await downloadFile(f.doc.path_lower);
+  const wb=await downloadFile(f.doc);
   if(wb.size<1000)throw new Error("El Word descargado parece incompleto.");
   pdfFile=new File([pb],f.pdf.name,{type:"application/pdf"});
   docFile=new File([wb],f.doc.name,{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
