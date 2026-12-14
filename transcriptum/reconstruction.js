@@ -48,8 +48,18 @@ function parseDocx(xml){
 function exactPages(lemma,index){const q=norm(lemma);if(!q||q.length<2)return[];const re=new RegExp("(^|[^\\p{L}\\p{N}])"+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");const found=[];for(const [page,text] of index)if(re.test(text))found.push(page);return found}
 async function extractPages(file,fp,pageLimit){
  // Procesamiento por bloques: se guarda cada bloque y se libera OCR/PDF.js antes de continuar.
- const bytes=new Uint8Array(await file.arrayBuffer());
- const pdf=await pdfjsLib.getDocument({data:bytes,disableAutoFetch:true,disableStream:true}).promise;
+ // PDF.js recibe el documento por rangos desde el Blob: evita copiar los ~100 MB completos a RAM.
+ const initialLength=Math.min(file.size,65536),initialData=new Uint8Array(await file.slice(0,initialLength).arrayBuffer());
+ const transport=new pdfjsLib.PDFDataRangeTransport(file.size,initialData);
+ transport.requestDataRange=(begin,end)=>{
+  file.slice(begin,end).arrayBuffer().then(buffer=>transport.onDataRange(begin,new Uint8Array(buffer))).catch(error=>{
+   console.error("TRANSCRIPTUM: error leyendo rango PDF",begin,end,error);
+   transport.abort();
+  });
+ };
+ const loadingTask=pdfjsLib.getDocument({range:transport,rangeChunkSize:65536,disableAutoFetch:true,disableStream:true});
+ transport.transportReady();
+ const pdf=await loadingTask.promise;
  const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(pageLimit)||15)),index=new Map();activePdfBytes=Math.ceil(file.size*(total/pdfTotal));updateProgressMeta(5);let worker=null,ocrPages=0,reused=0;
  const database=await db(),pending=[];let cachedPages=new Map();
  const loadCacheChunk=async(start,end)=>{
