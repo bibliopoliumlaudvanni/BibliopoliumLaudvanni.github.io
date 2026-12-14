@@ -28,14 +28,14 @@ async function pdfPages(file){
  if(worker)await worker.terminate();return {pages,total:pdf.numPages,ocr};
 }
 function segment(paras,pages){
- const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const w=words(p.lemma),q=w.join(" "),hits=pages.filter(pg=>pg.terms.has(q)||pg.terms.has(w[0])).map(pg=>pg.page);return {...p,pages:hits,match:hits.length?"lemma-token-found":"not-found"}});
+ const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const w=words(p.lemma),q=w.join(" "),exact=pages.filter(pg=>pg.terms.has(q)).map(pg=>pg.page),loose=exact.length?exact:pages.filter(pg=>pg.terms.has(w[0])).map(pg=>pg.page);return {...p,pages:loose,match:exact.length?"phrase-found":loose.length?"first-token-only":"not-found"}});
  const unmarked=paras.filter(p=>!p.heading&&!p.lemma&&p.text.length>25),multi=entries.filter(e=>e.boldRuns.length>1);
  return {entries,unmarked,multi,paragraphs:paras.length};
 }
 function para(t,b=false){return '<w:p><w:pPr><w:spacing w:after="100"/></w:pPr><w:r>'+(b?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+esc(t)+'</w:t></w:r></w:p>'}
 async function exportDocx(r){
  const z=await JSZip.loadAsync(await docFile.arrayBuffer()),f=z.file("word/document.xml");if(!f)throw Error("DOCX sin document.xml");
- let x=await f.async("string"),i=x.lastIndexOf("</w:body>");if(i<0)throw Error("No se encontró w:body");
+ let x=await f.async("string"),sect=x.lastIndexOf("<w:sectPr"),i=sect>=0?sect:x.lastIndexOf("</w:body>");if(i<0)throw Error("No se encontró w:body");
  const a=[para("TRANSCRIPTUM · AUDITORÍA DE RECONSTRUCCIÓN LEXICOGRÁFICA",true),para("Anexo añadido sin modificar el cuerpo original. La presencia de un lema en una página no confirma la integridad de la entrada ni valida su transcripción."),para("RESUMEN",true),para("Párrafos: "+r.paragraphs+" · Lemas identificados por negrita inicial: "+r.entries.length+" · Sin localizar: "+r.entries.filter(e=>!e.pages.length).length+" · Párrafos sin lema: "+r.unmarked.length),para("ENTRADAS Y PÁGINAS",true)];
  for(const e of r.entries)a.push(para(e.lemma+" — "+(e.pages.length?"página(s) "+e.pages.join(", "):"NO LOCALIZADO")+" ["+e.match+"]"));
  a.push(para("PÁRRAFOS SIN LEMA ESTRUCTURAL",true));for(const p of r.unmarked.slice(0,1000))a.push(para("Párrafo "+p.index+": "+p.text.slice(0,500)));
