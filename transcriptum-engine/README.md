@@ -4,16 +4,18 @@ Backend independiente para procesar el diccionario por tandas sin ejecutar OCR p
 
 ## Estado actual
 
-**Etapa 0.1 — infraestructura y extracción inicial.**
+**Etapa 0.2 — infraestructura, extracción estructurada y geometría experimental de columnas.**
 
 Incluye:
 - API FastAPI para recibir un PDF y un DOCX.
 - Cola persistente de trabajos en SQLite.
 - Worker en segundo plano que recupera trabajos interrumpidos al reiniciar.
 - Extracción de texto y bloques del PDF con PyMuPDF.
-- Estimación geométrica de columnas a partir de los espacios en blanco entre bloques, con orden de lectura por columna y bloques que abarcan el ancho de página separados.
+- Estimación geométrica experimental de columnas a partir de los espacios en blanco entre bloques; separa bloques que abarcan el ancho de página y conserva tanto el texto PDF original como el texto agrupado por columna.
 - Lectura de párrafos, tablas y formato básico de runs del Word con python-docx.
 - Informe JSON descargable de inspección.
+
+La estimación de columnas todavía debe calibrarse contra páginas reales del diccionario; no se considera validada para reconstrucción automática.
 
 Todavía NO incluye:
 - Detección validada con el PDF original de las tres columnas (la heurística geométrica actual es experimental y necesita calibración con páginas reales).
