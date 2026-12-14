@@ -191,11 +191,12 @@ run.onclick=async()=>{
   status("Limitando el Word al final del tramo PDF…");
   const lastPageText=pdf.index.get(pdf.total)||"";
   const limited=limitWordToPdfEnd(paras,lastPageText);
+  if(limited.cutoff.startsWith("no localizado"))throw new Error("No se pudo encontrar en el Word una palabra de cierre de la última página PDF. No se analizará el Word completo; las páginas PDF ya procesadas quedaron guardadas para reintentar.");
   status("Reconstruyendo mapa de límites y correspondencias…");
   progress(92,"Segmentación de entradas","PDF: "+pdf.total+" páginas · Word: hasta el cierre de la última página.");
   const seg=segment(limited.paragraphs,pdf);
   result={...seg,pdf:{total:pdf.total,pdfTotal:pdf.pdfTotal,ocrPages:pdf.ocrPages,reused:pdf.reused},wordCutoff:limited.cutoff,fingerprint:fp};
-  $("stats").textContent="PDF: "+pdf.total+" de "+pdf.pdfTotal+" páginas · Word limitado al final de ese tramo · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
+  $("stats").textContent="PDF: "+pdf.total+" de "+pdf.pdfTotal+" páginas · Word hasta: "+limited.cutoff+" · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
   $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
   $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
   $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo "+e.comparison.coverage+"%":"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
