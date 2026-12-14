@@ -1,56 +1,97 @@
-/* TRANSCRIPTUM reconstruction engine v1 */
+/* TRANSCRIPTUM · motor de segmentación y cotejo v2
+   Conserva el DOCX maestro. Persiste páginas PDF para reanudar. No corrige texto sin evidencia.
+*/
 (()=>{"use strict";
 const $=id=>document.getElementById(id),run=$("run"),dl=$("download"),rep=$("report");
 if(!run||!dl||!rep)return;
 const W="http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/[‐‑‒–—]/g,"-").replace(/\s+/g," ").trim();
+const DB="transcriptum-vault",STORE="documents",CACHE_PREFIX="recon-v2-page:";
+const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLocaleLowerCase("es").replace(/[‐‑‒–—]/g,"-").replace(/\s+/g," ").trim();
 const words=s=>norm(s).match(/[\p{L}\p{M}\p{N}]+(?:[-’'][\p{L}\p{M}\p{N}]+)*/gu)||[];
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
-let audit=null;const status=s=>$("status").textContent=s;
-function txt(n){return [...n.getElementsByTagNameNS(W,"t")].map(x=>x.textContent).join("")}
-function bold(r){const b=r.getElementsByTagNameNS(W,"b")[0];return !!b&&b.getAttributeNS(W,"val")!=="0"}
-function parse(xml){
- const d=new DOMParser().parseFromString(xml,"application/xml");if(d.querySelector("parsererror"))throw Error("XML DOCX inválido");
- return [...d.getElementsByTagNameNS(W,"p")].map((p,i)=>{
-  const t=txt(p).replace(/\s+/g," ").trim(),rs=[...p.getElementsByTagNameNS(W,"r")].filter(r=>txt(r).trim()),br=rs.filter(bold).map(txt).map(x=>x.trim()).filter(Boolean);
-  const heading=/^[A-ZÁÉÍÓÚÜÑ]$/.test(t),first=rs[0],lemma=!heading&&first&&bold(first)&&br[0]&&br[0].length<=90?br[0].replace(/^[\s,;:.]+|[\s,;:.]+$/g,""):"";
-  return {index:i+1,text:t,lemma,boldRuns:br,heading};
- }).filter(x=>x.text);
+const status=s=>{$("status").textContent=s};
+let result=null;
+function db(){return new Promise((ok,no)=>{const q=indexedDB.open(DB,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})}
+async function get(key){const d=await db();return new Promise((ok,no)=>{const q=d.transaction(STORE).objectStore(STORE).get(key);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>no(q.error)})}
+async function put(key,value){const d=await db();return new Promise((ok,no)=>{const tx=d.transaction(STORE,"readwrite");tx.objectStore(STORE).put(value,key);tx.oncomplete=ok;tx.onerror=()=>no(tx.error)})}
+function fingerprint(file){return norm(file.name)+"|"+file.size}
+function paragraphText(p){return [...p.getElementsByTagNameNS(W,"t")].map(x=>x.textContent).join("").replace(/\s+/g," ").trim()}
+function isBold(r){const pr=r.getElementsByTagNameNS(W,"rPr")[0];if(!pr)return false;const b=pr.getElementsByTagNameNS(W,"b")[0]||pr.getElementsByTagNameNS(W,"bCs")[0];return !!b&&b.getAttributeNS(W,"val")!=="0"}
+function parseDocx(xml){
+ const d=new DOMParser().parseFromString(xml,"application/xml");if(d.querySelector("parsererror"))throw Error("El XML del Word no se pudo interpretar.");
+ const ps=[...d.getElementsByTagNameNS(W,"body")[0].getElementsByTagNameNS(W,"p")];
+ return ps.map((p,i)=>{const runs=[...p.getElementsByTagNameNS(W,"r")].map((r,j)=>({j,text:[...r.getElementsByTagNameNS(W,"t")].map(t=>t.textContent).join(""),bold:isBold(r)})).filter(r=>r.text.trim());
+ const text=paragraphText(p),boldRuns=runs.filter(r=>r.bold&&r.text.trim()),first=runs.find(r=>r.text.trim()),heading=/^[A-ZÁÉÍÓÚÜÑ]$/.test(text);
+ const lemma=(!heading&&first?.bold&&first.text.trim().length<=100)?first.text.trim().replace(/^[\s,;:.]+|[\s,;:.]+$/g,""):"";
+ return {index:i+1,text,lemma,boldRuns,runs,heading};}).filter(p=>p.text);
 }
-async function pdfPages(file){
- const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,pages=[];let worker=null,ocr=0;
+function exactPages(lemma,index){const q=norm(lemma);if(!q||q.length<2)return[];const re=new RegExp("(^|[^\\p{L}\\p{N}])"+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");const found=[];for(const [page,text] of index)if(re.test(text))found.push(page);return found}
+async function extractPages(file,fp){
+ const pdf=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+ const index=new Map();let worker=null,ocrPages=0,reused=0;
  for(let n=1;n<=pdf.numPages;n++){
-  status("Lectura PDF: página "+n+" de "+pdf.numPages+" · "+Math.round(n/pdf.numPages*100)+"%");
-  const p=await pdf.getPage(n),tc=await p.getTextContent();let t=tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
-  if(t.length<45){if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{if(m.status==="recognizing text")status("OCR página "+n+" · "+Math.round(m.progress*100)+"%")}});const vp=p.getViewport({scale:+$("scale").value||2}),c=document.createElement("canvas");c.width=Math.ceil(vp.width);c.height=Math.ceil(vp.height);await p.render({canvasContext:c.getContext("2d"),viewport:vp}).promise;t=(await worker.recognize(c)).data.text||"";c.width=c.height=1;ocr++}
-  const w=words(t),terms=new Set(w);for(let j=0;j<w.length-1;j++)terms.add(w[j]+" "+w[j+1]);for(let j=0;j<w.length-2;j++)terms.add(w[j]+" "+w[j+1]+" "+w[j+2]);pages.push({page:n,terms});if(n%5===0)await new Promise(r=>setTimeout(r,0));
+  let cached=await get(CACHE_PREFIX+fp+":"+n),text=cached?.text||"";
+  if(cached){reused++}else{
+   const page=await pdf.getPage(n),tc=await page.getTextContent();text=tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
+   if(text.length<60){
+    if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{if(m.status==="recognizing text")status("OCR · página "+n+"/"+pdf.numPages+" · "+Math.round(m.progress*100)+"%")}});
+    const vp=page.getViewport({scale:Number($("scale").value)||2}),canvas=document.createElement("canvas");canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
+    await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
+    text=(await worker.recognize(canvas)).data.text||"";canvas.width=canvas.height=1;ocrPages++;
+   }
+   await put(CACHE_PREFIX+fp+":"+n,{text,savedAt:Date.now()});
+  }
+  index.set(n,norm(text));
+  if(n%8===0||n===pdf.numPages){status("PDF · "+n+"/"+pdf.numPages+" páginas · "+Math.round(n/pdf.numPages*100)+"% · "+reused+" recuperadas · "+ocrPages+" OCR nuevas");await new Promise(r=>setTimeout(r,0))}
  }
- if(worker)await worker.terminate();return {pages,total:pdf.numPages,ocr};
+ if(worker)await worker.terminate();
+ return {index,total:pdf.numPages,ocrPages,reused};
 }
-function segment(paras,pages){
- const entries=paras.filter(p=>p.lemma&&!p.heading).map(p=>{const w=words(p.lemma),q=w.join(" "),exact=pages.filter(pg=>pg.terms.has(q)).map(pg=>pg.page),loose=exact.length?exact:pages.filter(pg=>pg.terms.has(w[0])).map(pg=>pg.page);return {...p,pages:loose,match:exact.length?"phrase-found":loose.length?"first-token-only":"not-found"}});
- const unmarked=paras.filter(p=>!p.heading&&!p.lemma&&p.text.length>25),multi=paras.filter(p=>p.boldRuns.length>1);
+function segment(paras,pdf){
+ const entries=[],unmarked=[],multi=[];
+ for(const p of paras){
+  if(p.heading)continue;
+  if(p.lemma){const pages=exactPages(p.lemma,pdf.index);entries.push({...p,pages,confidence:pages.length?"PDF-exact-lemma":"unverified"});}
+  else if(p.text.length>25)unmarked.push(p);
+  if(p.boldRuns.length>1){
+   const candidates=p.boldRuns.slice(1).map(r=>({lemma:r.text.trim(),pages:exactPages(r.text.trim(),pdf.index)}));
+   multi.push({index:p.index,text:p.text,candidates});
+  }
+ }
  return {entries,unmarked,multi,paragraphs:paras.length};
 }
-function para(t,b=false){return '<w:p><w:pPr><w:spacing w:after="100"/></w:pPr><w:r>'+(b?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+esc(t)+'</w:t></w:r></w:p>'}
-async function exportDocx(r){
- const z=await JSZip.loadAsync(await docFile.arrayBuffer()),f=z.file("word/document.xml");if(!f)throw Error("DOCX sin document.xml");
- let x=await f.async("string"),sect=x.lastIndexOf("<w:sectPr"),i=sect>=0?sect:x.lastIndexOf("</w:body>");if(i<0)throw Error("No se encontró w:body");
- const a=[para("TRANSCRIPTUM · AUDITORÍA DE RECONSTRUCCIÓN LEXICOGRÁFICA",true),para("Anexo añadido sin modificar el cuerpo original. La presencia de un lema en una página no confirma la integridad de la entrada ni valida su transcripción."),para("RESUMEN",true),para("Párrafos: "+r.paragraphs+" · Lemas identificados por negrita inicial: "+r.entries.length+" · Sin localizar: "+r.entries.filter(e=>!e.pages.length).length+" · Párrafos sin lema: "+r.unmarked.length),para("ENTRADAS Y PÁGINAS",true)];
- for(const e of r.entries)a.push(para(e.lemma+" — "+(e.pages.length?"página(s) "+e.pages.join(", "):"NO LOCALIZADO")+" ["+e.match+"]"));
- a.push(para("PÁRRAFOS SIN LEMA ESTRUCTURAL",true));for(const p of r.unmarked.slice(0,1000))a.push(para("Párrafo "+p.index+": "+p.text.slice(0,500)));
- a.push(para("CRITERIO: señal de lema = primer tramo en negrita al inicio del párrafo. No se inventan ni corrigen lemas automáticamente."));
- z.file("word/document.xml",x.slice(0,i)+a.join("")+x.slice(i));return z.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",compression:"DEFLATE"});
+function xmlPara(t,b=false){return '<w:p><w:r>'+(b?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+esc(t)+'</w:t></w:r></w:p>'}
+async function makeDocx(a){
+ const zip=await JSZip.loadAsync(await docFile.arrayBuffer()),f=zip.file("word/document.xml");if(!f)throw Error("DOCX sin word/document.xml");
+ let xml=await f.async("string"),body=xml.lastIndexOf("</w:body>");if(body<0)throw Error("No se encontró el cuerpo del Word.");
+ const rows=[xmlPara("TRANSCRIPTUM · REGISTRO DE RECONSTRUCCIÓN",true),xmlPara("El cuerpo original se conserva íntegro. Este registro documenta límites y cotejos respaldados por coincidencia exacta de lema en el PDF; las señales dudosas no se aplican automáticamente."),xmlPara("RESUMEN",true),xmlPara("Párrafos examinados: "+a.paragraphs+" · Lemas estructurales: "+a.entries.length+" · Lemas hallados exactamente en PDF: "+a.entries.filter(x=>x.pages.length).length+" · Sin confirmación: "+a.entries.filter(x=>!x.pages.length).length),xmlPara("LEMAS ESTRUCTURALES Y PÁGINAS",true)];
+ for(const e of a.entries)rows.push(xmlPara(e.lemma+" — "+(e.pages.length?"PDF p. "+e.pages.join(", "):"SIN CORRESPONDENCIA EXACTA")));
+ rows.push(xmlPara("PÁRRAFOS CON POSIBLES ENTRADAS FUSIONADAS",true));
+ for(const p of a.multi)rows.push(xmlPara("Párrafo "+p.index+" · "+p.candidates.map(c=>c.lemma+" ["+(c.pages.length?"PDF p. "+c.pages.join(", "):"sin cotejo") +"]").join(" ; ")+" · "+p.text.slice(0,700)));
+ rows.push(xmlPara("PÁRRAFOS SIN LEMA INICIAL EN NEGRITA",true));
+ for(const p of a.unmarked.slice(0,1200))rows.push(xmlPara("Párrafo "+p.index+" · "+p.text.slice(0,700)));
+ xml=xml.slice(0,body)+rows.join("")+xml.slice(body);zip.file("word/document.xml",xml);
+ return zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",compression:"DEFLATE"});
 }
 run.onclick=async()=>{
- if(!pdfFile||!docFile){status("Importa PDF y Word primero.");return}run.disabled=true;dl.disabled=rep.disabled=true;
- try{status("Inspeccionando estructura DOCX…");const z=await JSZip.loadAsync(await docFile.arrayBuffer()),f=z.file("word/document.xml");if(!f)throw Error("No se encontró document.xml");const paras=parse(await f.async("string"));const pdf=await pdfPages(pdfFile);status("Segmentando entradas y cotejando lemas…");const result=segment(paras,pdf.pages);audit={result,pdf};
- $("stats").textContent="Páginas: "+pdf.total+" · OCR: "+pdf.ocr+" · Párrafos: "+result.paragraphs+" · Lemas: "+result.entries.length+" · Localizados: "+result.entries.filter(e=>e.pages.length).length+" · No localizados: "+result.entries.filter(e=>!e.pages.length).length;
- $("pt").textContent="PDF procesado página por página. La coincidencia de lema es aproximada."; $("wt").textContent="DOCX inspeccionado a nivel XML; se usa negrita inicial como señal estructural sin alterar los estilos.";
- $("issues").textContent=["LEMAS",...result.entries.map(e=>e.lemma+" → "+(e.pages.length?"p. "+e.pages.join(", "):"NO LOCALIZADO")), "", "PÁRRAFOS SIN LEMA: "+result.unmarked.length,...result.unmarked.slice(0,100).map(p=>p.index+": "+p.text.slice(0,200)),"","MÚLTIPLES TRAMOS EN NEGRITA: "+result.multi.length,...result.multi.map(e=>e.index+": "+e.boldRuns.join(" / "))].join("\n");
- $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;status("Auditoría estructural terminada. El Word original queda intacto; se generará un anexo verificable.");
- }catch(e){status("Error: "+e.message)}finally{run.disabled=false}
+ if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
+ run.disabled=true;dl.disabled=rep.disabled=true;
+ try{
+  status("Leyendo estructura XML del DOCX…");
+  const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
+  const paras=parseDocx(await part.async("string"));const fp=fingerprint(pdfFile);
+  status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");
+  const pdf=await extractPages(pdfFile,fp);status("Reconstruyendo mapa de límites y correspondencias…");
+  const seg=segment(paras,pdf);result={...seg,pdf:{total:pdf.total,ocrPages:pdf.ocrPages,reused:pdf.reused},fingerprint:fp};
+  $("stats").textContent="PDF: "+pdf.total+" páginas · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
+  $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
+  $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
+  $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", "):"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
+  $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;
+  status("Cotejo terminado. No se aplicaron divisiones dudosas: están identificadas para reconstrucción segura.");
+ }catch(e){status("Error durante el procesamiento: "+(e.message||e))}
+ finally{run.disabled=false}
 };
-dl.onclick=async()=>{if(!audit)return;dl.disabled=true;status("Generando DOCX conservando el original…");try{const b=await exportDocx(audit.result);save(b,docFile.name.replace(/\.docx$/i,"")+"_TRANSCRIPTUM_auditoria.docx");status("DOCX de auditoría generado; cuerpo original y estilos preservados.")}catch(e){status("Error al exportar: "+e.message)}finally{dl.disabled=false}};
-rep.onclick=()=>{if(!audit)return;const r=audit.result,L=["TRANSCRIPTUM · AUDITORÍA LEXICOGRÁFICA","PDF: "+pdfFile.name,"WORD: "+docFile.name,"Páginas: "+audit.pdf.total,"OCR: "+audit.pdf.ocr,"Párrafos: "+r.paragraphs,"Lemas: "+r.entries.length,"","LEMAS",...r.entries.map(e=>e.lemma+"\t"+(e.pages.join(",")||"NO LOCALIZADO")+"\t"+e.match),"","PÁRRAFOS SIN LEMA",...r.unmarked.map(p=>p.index+"\t"+p.text),"","MÚLTIPLES NEGRITAS",...r.multi.map(e=>e.index+"\t"+e.boldRuns.join(" / ")),"","Advertencia: coincidencia de lema no valida la entrada completa."];save(new Blob([L.join("\n")],{type:"text/plain;charset=utf-8"}),"transcriptum_auditoria.txt")};
+dl.onclick=async()=>{if(!result)return;dl.disabled=true;try{status("Generando DOCX con el original preservado y el registro estructural…");const b=await makeDocx(result);save(b,docFile.name.replace(/\.docx$/i,"")+"_TRANSCRIPTUM_reconstruccion.docx");status("DOCX generado. El original y sus estilos se conservan; el registro separa coincidencias comprobadas de casos pendientes.")}catch(e){status("Error al generar DOCX: "+e.message)}finally{dl.disabled=false}};
+rep.onclick=()=>{if(!result)return;const a=result,L=["TRANSCRIPTUM · RECONSTRUCCIÓN Y COTEJO","PDF: "+pdfFile.name,"WORD: "+docFile.name,"Páginas: "+a.pdf.total,"OCR nuevas: "+a.pdf.ocrPages,"Páginas recuperadas: "+a.pdf.reused,"Párrafos: "+a.paragraphs,"Lemas: "+a.entries.length,"","LEMAS",...a.entries.map(e=>e.lemma+"\t"+(e.pages.join(",")||"SIN CONFIRMACIÓN")),"","POSIBLES FUSIONES",...a.multi.map(p=>p.index+"\t"+p.candidates.map(c=>c.lemma+":"+c.pages.join(",")).join(" | ")),"","PÁRRAFOS SIN LEMA",...a.unmarked.map(p=>p.index+"\t"+p.text)];save(new Blob([L.join("\n")],{type:"text/plain;charset=utf-8"}),"transcriptum_reconstruccion.txt")};
 })();
