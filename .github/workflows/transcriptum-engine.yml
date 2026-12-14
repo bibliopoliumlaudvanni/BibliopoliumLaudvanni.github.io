@@ -1,6 +1,7 @@
 name: TRANSCRIPTUM Python Engine
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - engine/python-backend
