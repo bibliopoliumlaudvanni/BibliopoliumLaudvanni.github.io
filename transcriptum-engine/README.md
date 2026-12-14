@@ -11,11 +11,12 @@ Incluye:
 - Cola persistente de trabajos en SQLite.
 - Worker en segundo plano que recupera trabajos interrumpidos al reiniciar.
 - Extracción de texto y bloques del PDF con PyMuPDF.
+- Estimación geométrica de columnas a partir de los espacios en blanco entre bloques, con orden de lectura por columna y bloques que abarcan el ancho de página separados.
 - Lectura de párrafos, tablas y formato básico de runs del Word con python-docx.
 - Informe JSON descargable de inspección.
 
 Todavía NO incluye:
-- Detección inteligente de las tres columnas.
+- Detección validada con el PDF original de las tres columnas (la heurística geométrica actual es experimental y necesita calibración con páginas reales).
 - OCR Surya / PaddleOCR.
 - Alineación lexicográfica PDF–Word.
 - Corrección automática ni generación del Word reconstruido.
