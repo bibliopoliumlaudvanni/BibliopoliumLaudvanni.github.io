@@ -116,7 +116,7 @@ async function importFiles(){
   $("pdfn").textContent=f.pdf.name+" · Dropbox · "+(pb.size/1048576).toFixed(1)+" MB";
   $("docxn").textContent=f.doc.name+" · Dropbox · "+(wb.size/1048576).toFixed(1)+" MB";
   ready();
-  status("¡Importación terminada! PDF y Word están cargados en TRANSCRIPTUM y listos para visualizar y cotejar.");
+  status("¡Importación terminada! PDF y Word están cargados en TRANSCRIPTUM y listos para procesar y cotejar.");
   const pw=$("dbxProgressWrap");if(pw)pw.style.display="none";
  }catch(e){status("Error al importar: "+e.message)}
  finally{$("dbxImport").disabled=false}
