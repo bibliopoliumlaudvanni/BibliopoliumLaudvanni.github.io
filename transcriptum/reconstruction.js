@@ -79,7 +79,7 @@ async function extractPages(file,fp,pageLimit){
      const page=await pdf.getPage(n);
      try{
       const tc=await page.getTextContent();
-      text=tc.items.map(x=>x.str).join(" ").replace(/\\s+/g," ").trim();
+       text=tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
       if(text.length<60){
        if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{
         if(m.status==="recognizing text"){status("OCR de la página "+n+" de "+total+"…");progress(5+(n/total)*85,"Cotejo del PDF","Bloque "+blockStart+"–"+blockEnd+" · OCR página "+n+" · "+Math.round(m.progress*100)+"% de esta página.")}}
@@ -118,7 +118,7 @@ async function extractPages(file,fp,pageLimit){
 function limitWordToPdfEnd(paras,lastPageText){
  const pdfTokens=words(lastPageText),records=[];
  for(let pi=0;pi<paras.length;pi++){
-  const text=paras[pi].text,re=/[\\p{L}\\p{M}\\p{N}]+(?:[-’'][\\p{L}\\p{M}\\p{N}]+)*/gu;let m;
+   const text=paras[pi].text,re=/[\p{L}\p{M}\p{N}]+(?:[-’'][\p{L}\p{M}\p{N}]+)*/gu;let m;
   while((m=re.exec(text)))records.push({word:norm(m[0]),pi,start:m.index,end:re.lastIndex});
  }
  if(!records.length)return {paragraphs:paras,cutoff:"no localizado"};
