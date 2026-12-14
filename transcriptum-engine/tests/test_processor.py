@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import fitz
@@ -74,6 +75,22 @@ class ProcessorTests(unittest.TestCase):
         self.assertEqual(page["column_count_estimate"], 2)
         self.assertEqual(result["pages_requiring_ocr"], [])
         self.assertTrue(updates)
+
+    def test_scanned_page_uses_ocr_without_loading_all_pages(self):
+        scanned_pdf = self.root / "scanned.pdf"
+        pdf = fitz.open()
+        pdf.new_page()
+        pdf.save(scanned_pdf)
+        pdf.close()
+        fake_ocr = {
+            "status": "completed", "languages": "spa+lat+ell",
+            "text": "TEXTO RECONOCIDO", "words": [], "mean_confidence": 91.0
+        }
+        with patch("app.processor.ocr_pdf_page", return_value=fake_ocr) as ocr_mock:
+            result = extract_pdf_range(scanned_pdf, 1, 1, lambda percent, stage: None)
+        self.assertEqual(result["pages"][0]["ocr_text"], "TEXTO RECONOCIDO")
+        self.assertEqual(result["pages"][0]["ocr"]["status"], "completed")
+        ocr_mock.assert_called_once()
 
     def test_extract_word_preserves_basic_run_formatting(self):
         result = extract_word_structure(self.docx_path)
