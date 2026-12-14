@@ -26,7 +26,7 @@ async function connect(){
  const verifier=randomString(64),state=randomString(24),challenge=b64url(new Uint8Array(await digest(verifier)));
  sessionStorage.setItem(VERIFIER_STORE,verifier);sessionStorage.setItem(STATE_STORE,state);
  const u=new URL("https://www.dropbox.com/oauth2/authorize");
- u.search=new URLSearchParams({client_id:key,response_type:"code",redirect_uri:REDIRECT,code_challenge:challenge,code_challenge_method:"S256",state}).toString();
+ u.search=new URLSearchParams({client_id:key,response_type:"code",redirect_uri:REDIRECT,code_challenge:challenge,code_challenge_method:"S256",state,force_reapprove:"true"}).toString();
  location.href=u.toString();
 }
 async function exchangeCode(){
@@ -64,7 +64,7 @@ async function findFiles(){
  }catch(e){status("Error al buscar: "+e.message)}
 }
 async function downloadFile(file){
- const path=file.path_display||file.path_lower||file.id;
+ const path=file.id||file.path_lower||file.path_display;
  const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+token,"Dropbox-API-Arg":JSON.stringify({path})}});
  if(!r.ok){let t="";try{t=await r.text()}catch{}throw new Error("No se pudo descargar «"+(file.name||"archivo")+"» usando "+String(path)+" ("+r.status+"): "+t.slice(0,220))}
  return await r.blob();
@@ -88,7 +88,23 @@ async function importFiles(){
  }catch(e){status("Error al importar: "+e.message)}
  finally{$("dbxImport").disabled=false}
 }
-function disconnect(){token="";sessionStorage.removeItem(TOKEN_STORE);window.__transcriptumDropboxFiles=null;status("Sesión de Dropbox desconectada de este navegador.")}
+async function disconnect(){
+ const oldToken=token;
+ token="";
+ sessionStorage.removeItem(TOKEN_STORE);
+ sessionStorage.removeItem(STATE_STORE);
+ sessionStorage.removeItem(VERIFIER_STORE);
+ window.__transcriptumDropboxFiles=null;
+ if(!oldToken){status("Sesión local desconectada. No había un token activo para revocar.");return}
+ status("Desconectando y revocando el token de Dropbox…");
+ try{
+  const r=await fetch("https://api.dropboxapi.com/2/auth/token/revoke",{method:"POST",headers:{Authorization:"Bearer "+oldToken}});
+  if(!r.ok)throw new Error("Dropbox respondió "+r.status);
+  status("Token revocado y sesión local desconectada. Al volver a conectar se solicitará aprobar nuevamente la aplicación.");
+ }catch(e){
+  status("Sesión local desconectada, pero Dropbox no confirmó la revocación: "+e.message+". Al conectar se forzará igualmente una nueva aprobación.");
+ }
+}
 function init(){
  const key=DEFAULT_APP_KEY;if($("dbxAppKey"))$("dbxAppKey").value=key;localStorage.setItem(APPKEY_STORE,key);
  if(token)status("Hay una sesión de Dropbox activa en esta pestaña. Pulsa «Buscar documentos».");
