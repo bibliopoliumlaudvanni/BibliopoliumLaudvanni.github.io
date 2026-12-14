@@ -54,16 +54,18 @@ async function extractPages(file,fp){
     if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{
      if(m.status==="recognizing text"){status("OCR de la página "+n+" de "+pdf.numPages+"…");progress(5+(n/pdf.numPages)*85,"Cotejo del PDF","OCR en página "+n+" · "+Math.round(m.progress*100)+"% de esta página.")}
     }});
-    const vp=page.getViewport({scale:Number($("scale").value)||2}),canvas=document.createElement("canvas");
+    const baseVp=page.getViewport({scale:1}),requested=Number($("scale").value)||2,scale=Math.min(requested,1800/Math.max(baseVp.width,baseVp.height)),vp=page.getViewport({scale}),canvas=document.createElement("canvas");
     canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
     await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
     text=(await worker.recognize(canvas)).data.text||"";
     canvas.width=canvas.height=1;ocrPages++;
    }
+   page.cleanup();
    pending.push({key:CACHE_PREFIX+fp+":"+n,value:{text,savedAt:Date.now()}});
    if(pending.length>=20)await flush();
   }
   index.set(n,norm(text));
+  await new Promise(resolve=>setTimeout(resolve,0));
   if(n%5===0||n===pdf.numPages){
    const pct=5+(n/pdf.numPages)*85;
    status("Cotejando PDF: página "+n+" de "+pdf.numPages+".");
