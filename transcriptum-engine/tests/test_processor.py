@@ -20,7 +20,9 @@ class LayoutTests(unittest.TestCase):
         ]
         regions = detect_column_regions(blocks, 600)
         self.assertEqual(len(regions), 2)
-        self.assertLess(regions[0][1], regions[1][0])
+        self.assertEqual(regions[0][1], regions[1][0])
+        self.assertGreater(regions[0][1], 240)
+        self.assertLess(regions[1][0], 340)
 
     def test_assigns_blocks_and_keeps_wide_heading_separate(self):
         blocks = [
@@ -44,7 +46,7 @@ class ProcessorTests(unittest.TestCase):
         pdf = fitz.open()
         page = pdf.new_page()
         page.insert_text((72, 72), "AMICITIA, ae, f. Amistad y afecto.")
-        page.insert_text((330, 72), "AMOR, oris, m. Amor y afecto.")
+        page.insert_text((330, 110), "AMOR, oris, m. Amor y afecto.")
         pdf.save(self.pdf_path)
         pdf.close()
 
