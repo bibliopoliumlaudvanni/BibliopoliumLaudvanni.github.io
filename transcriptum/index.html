@@ -65,4 +65,4 @@ $("download").onclick=async()=>{try{const {Document,Packer,Paragraph,TextRun}=do
 $("report").onclick=()=>save(new Blob(["INFORME TRANSCRIPTUM\nPDF: "+pdfFile.name+"\nWord: "+docFile.name+"\n\n"+issues.join("\n")],{type:"text/plain;charset=utf-8"}),"informe_transcriptum.txt");
 function save(blob,name){const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),2500)}
 if("serviceWorker" in navigator){window.addEventListener("load",()=>navigator.serviceWorker.register("./sw.js").catch(()=>{}));}
-</script><script src="./dropbox.js"></script></body></html>
+</script><script src="./dropbox.js?v=20261214-1"></script></body></html>
