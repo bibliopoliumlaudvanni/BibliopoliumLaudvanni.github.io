@@ -10,6 +10,7 @@ const norm=s=>String(s||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLo
 const words=s=>norm(s).match(/[\p{L}\p{M}\p{N}]+(?:[-’'][\p{L}\p{M}\p{N}]+)*/gu)||[];
 const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 const status=s=>{$("status").textContent=s};
+function progress(p,label,detail){const n=Math.max(0,Math.min(100,Math.round(p)));const fill=$("progressFill"),pct=$("progressPercent"),track=$("progressTrack"),lab=$("progressLabel"),det=$("progressDetail");if(fill)fill.style.width=n+"%";if(pct)pct.textContent=n+"%";if(track)track.setAttribute("aria-valuenow",String(n));if(lab&&label)lab.textContent=label;if(det&&detail!==undefined)det.textContent=detail;}
 let result=null;
 function db(){return new Promise((ok,no)=>{const q=indexedDB.open(DB,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})}
 async function get(key){const d=await db();return new Promise((ok,no)=>{const q=d.transaction(STORE).objectStore(STORE).get(key);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>no(q.error)})}
@@ -34,7 +35,7 @@ async function extractPages(file,fp){
   if(cached){reused++}else{
    const page=await pdf.getPage(n),tc=await page.getTextContent();text=tc.items.map(x=>x.str).join(" ").replace(/\s+/g," ").trim();
    if(text.length<60){
-    if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{if(m.status==="recognizing text")status("OCR · página "+n+"/"+pdf.numPages+" · "+Math.round(m.progress*100)+"%")}});
+    if(!worker)worker=await Tesseract.createWorker($("lang").value,1,{logger:m=>{if(m.status==="recognizing text"){status("OCR de la página "+n+" de "+pdf.numPages+"…");progress(5+(n/pdf.numPages)*85,"Cotejo del PDF", "OCR en página "+n+" · "+Math.round(m.progress*100)+"% de esta página.")}}});
     const vp=page.getViewport({scale:Number($("scale").value)||2}),canvas=document.createElement("canvas");canvas.width=Math.ceil(vp.width);canvas.height=Math.ceil(vp.height);
     await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
     text=(await worker.recognize(canvas)).data.text||"";canvas.width=canvas.height=1;ocrPages++;
@@ -42,7 +43,7 @@ async function extractPages(file,fp){
    await put(CACHE_PREFIX+fp+":"+n,{text,savedAt:Date.now()});
   }
   index.set(n,norm(text));
-  if(n%8===0||n===pdf.numPages){status("PDF · "+n+"/"+pdf.numPages+" páginas · "+Math.round(n/pdf.numPages*100)+"% · "+reused+" recuperadas · "+ocrPages+" OCR nuevas");await new Promise(r=>setTimeout(r,0))}
+  if(n%2===0||n===pdf.numPages){const pct=5+(n/pdf.numPages)*85;status("Cotejo del PDF: página "+n+" de "+pdf.numPages+".");progress(pct,"Cotejo del PDF",n+" de "+pdf.numPages+" páginas examinadas · "+reused+" recuperadas · "+ocrPages+" procesadas con OCR.");await new Promise(r=>setTimeout(r,0))}
  }
  if(worker)await worker.terminate();
  return {index,total:pdf.numPages,ocrPages,reused};
@@ -81,23 +82,23 @@ async function makeDocx(a){
 }
 run.onclick=async()=>{
  if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
- run.disabled=true;dl.disabled=rep.disabled=true;
+ run.disabled=true;dl.disabled=rep.disabled=true;progress(1,"Preparando análisis","Abriendo los dos documentos…");
  try{
-  status("Leyendo estructura XML del DOCX…");
+  status("Leyendo estructura XML del DOCX…");progress(3,"Lectura del Word","Analizando párrafos, estilos y negritas…");
   const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
   const paras=parseDocx(await part.async("string"));const fp=fingerprint(pdfFile);
-  status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");
+  status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");progress(5,"Cotejo del PDF","Iniciando lectura página por página…");
   const pdf=await extractPages(pdfFile,fp);status("Reconstruyendo mapa de límites y correspondencias…");
-  const seg=segment(paras,pdf);result={...seg,pdf:{total:pdf.total,ocrPages:pdf.ocrPages,reused:pdf.reused},fingerprint:fp};
+  progress(92,"Segmentación de entradas","Relacionando lemas del Word con las páginas del PDF…");const seg=segment(paras,pdf);result={...seg,pdf:{total:pdf.total,ocrPages:pdf.ocrPages,reused:pdf.reused},fingerprint:fp};
   $("stats").textContent="PDF: "+pdf.total+" páginas · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
   $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
   $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
   $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo "+e.comparison.coverage+"%":"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
   $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;
-  status("Cotejo terminado. No se aplicaron divisiones dudosas: están identificadas para reconstrucción segura.");
- }catch(e){status("Error durante el procesamiento: "+(e.message||e))}
+  status("Cotejo terminado. No se aplicaron divisiones dudosas: están identificadas para reconstrucción segura.");progress(100,"Análisis y cotejo completados","Ya podés descargar el DOCX de trabajo y el informe TXT.");
+ }catch(e){status("Error durante el procesamiento: "+(e.message||e));progress(0,"Proceso interrumpido",e.message||String(e))}
  finally{run.disabled=false}
 };
-dl.onclick=async()=>{if(!result)return;dl.disabled=true;try{status("Generando DOCX con el original preservado y el registro estructural…");const b=await makeDocx(result);save(b,docFile.name.replace(/\.docx$/i,"")+"_TRANSCRIPTUM_reconstruccion.docx");status("DOCX generado. El original y sus estilos se conservan; el registro separa coincidencias comprobadas de casos pendientes.")}catch(e){status("Error al generar DOCX: "+e.message)}finally{dl.disabled=false}};
+dl.onclick=async()=>{if(!result)return;dl.disabled=true;try{status("Generando DOCX con el original preservado y el registro estructural…");progress(96,"Preparando exportación","Construyendo el documento Word…");const b=await makeDocx(result);save(b,docFile.name.replace(/\.docx$/i,"")+"_TRANSCRIPTUM_reconstruccion.docx");status("DOCX generado. El original y sus estilos se conservan; el registro separa coincidencias comprobadas de casos pendientes.");progress(100,"Exportación terminada","El Word de trabajo se descargó correctamente.")}catch(e){status("Error al generar DOCX: "+e.message)}finally{dl.disabled=false}};
 rep.onclick=()=>{if(!result)return;const a=result,L=["TRANSCRIPTUM · RECONSTRUCCIÓN Y COTEJO","PDF: "+pdfFile.name,"WORD: "+docFile.name,"Páginas: "+a.pdf.total,"OCR nuevas: "+a.pdf.ocrPages,"Páginas recuperadas: "+a.pdf.reused,"Párrafos: "+a.paragraphs,"Lemas: "+a.entries.length,"","LEMAS",...a.entries.map(e=>e.lemma+"\t"+(e.pages.join(",")||"SIN CONFIRMACIÓN")+"\t"+(e.comparison?.coverage??0)+"%\tTEXTO: "+e.text),"","POSIBLES FUSIONES",...a.multi.map(p=>p.index+"\t"+p.candidates.map(c=>c.lemma+":"+c.pages.join(",")).join(" | ")+"\tTEXTO: "+p.text),"","PÁRRAFOS SIN LEMA",...a.unmarked.map(p=>p.index+"\t"+p.text)];save(new Blob([L.join("\n")],{type:"text/plain;charset=utf-8"}),"transcriptum_reconstruccion.txt")};
 })();
