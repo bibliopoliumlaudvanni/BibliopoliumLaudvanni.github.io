@@ -15,14 +15,21 @@ let result=null,startedAt=0,lastProgress=0,lastProgressAt=0,progressRate=0;
 function formatBytes(bytes){if(!Number.isFinite(bytes)||bytes<=0)return "—";const units=["B","KB","MB","GB"];let n=bytes,i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toFixed(i===0?0:2)+" "+units[i]}
 function formatDuration(seconds){if(!Number.isFinite(seconds)||seconds<0)return "—";seconds=Math.round(seconds);const h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),s=seconds%60;return h?String(h).padStart(2,"0")+":"+String(m).padStart(2,"0")+":"+String(s).padStart(2,"0"):String(m).padStart(2,"0")+":"+String(s).padStart(2,"0")}
 function updateProgressMeta(p){
- const pdfSize=pdfFile?.size||0,wordSize=docFile?.size||0,elapsed=startedAt?((Date.now()-startedAt)/1000):0;
+ const pdfSize=pdfFile?.size||0,wordSize=docFile?.size||0,total=pdfSize+wordSize,elapsed=startedAt?((Date.now()-startedAt)/1000):0;
  const set=(id,value)=>{const el=$(id);if(el)el.textContent=value};
- set("progressPdfSize",formatBytes(pdfSize));set("progressWordSize",formatBytes(wordSize));set("progressTotalSize",formatBytes(pdfSize+wordSize));set("progressElapsed",formatDuration(elapsed));
- if(p>=100){set("progressEta","Completado");set("progressRate","100%");return}
+ set("progressPdfSize",formatBytes(pdfSize));set("progressWordSize",formatBytes(wordSize));set("progressTotalSize",formatBytes(total));set("progressElapsed",formatDuration(elapsed));
+ // Estimación del volumen examinado: Word al inicio y PDF según páginas recorridas.
+ const pdfFraction=p<=5?0:p>=92?1:Math.max(0,Math.min(1,(p-5)/87));
+ const done=Math.min(total,(p>=3?wordSize:0)+pdfSize*pdfFraction),left=Math.max(0,total-done);
+ set("progressDataDone",formatBytes(done));set("progressDataLeft",p>=100?"0 B":formatBytes(left));
+ if(p>=100){set("progressEta","Completado");set("progressRate","100%");set("progressSpeed","—");return}
  if(p>lastProgress&&lastProgressAt&&elapsed>0){const dt=(Date.now()-lastProgressAt)/1000,rate=(p-lastProgress)/Math.max(dt,.1);if(rate>0&&rate<20)progressRate=progressRate?progressRate*.7+rate*.3:rate}
  if(p>lastProgress){lastProgress=p;lastProgressAt=Date.now()}
+ const speed=elapsed>0?done/elapsed:0;
+ set("progressSpeed",speed>0?formatBytes(speed)+"/s":"Calculando…");
  set("progressRate",progressRate>0?(progressRate*60).toFixed(1)+" puntos/min":"Calculando…");
- set("progressEta",p>=8&&progressRate>0?formatDuration((100-p)/progressRate):"Aún calculando…");
+ const etaBytes=speed>0?left/speed:NaN,etaProgress=progressRate>0?(100-p)/progressRate:NaN;
+ set("progressEta",Number.isFinite(etaBytes)?formatDuration(etaBytes):Number.isFinite(etaProgress)&&p>=8?formatDuration(etaProgress):"Calculando…");
 }
 function db(){return new Promise((ok,no)=>{const q=indexedDB.open(DB,1);q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)})}
 async function get(key){const d=await db();return new Promise((ok,no)=>{const q=d.transaction(STORE).objectStore(STORE).get(key);q.onsuccess=()=>ok(q.result||null);q.onerror=()=>no(q.error)})}
