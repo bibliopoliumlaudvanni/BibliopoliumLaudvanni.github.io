@@ -1,19 +1,25 @@
-# TRANSCRIPTUM WEB 0.4 (experimental)
+# TRANSCRIPTUM · motor de cotejo (experimental)
 
-Aplicación web móvil para cotejar un PDF original y una transcripción DOCX.
+TRANSCRIPTUM importa el PDF y el DOCX desde Dropbox o desde el dispositivo y procesa ambos dentro del navegador.
 
-## Uso
-1. Abrir TRANSCRIPTUM desde Chrome.
-2. Seleccionar el PDF y el DOCX.
-3. Elegir idiomas OCR y resolución.
-4. Ejecutar el análisis y revisar discrepancias.
-5. Descargar el borrador DOCX y el informe.
+## Flujo actual
+1. Importar el PDF y el DOCX originales.
+2. Extraer el texto digital del PDF página por página.
+3. Aplicar OCR con Tesseract.js solo cuando una página contiene poco texto extraíble.
+4. Extraer el texto del Word con Mammoth y analizar su estructura HTML.
+5. Comparar frecuencias de términos normalizados y generar un informe de diferencias.
+6. Descargar un DOCX de trabajo que conserva el paquete y el contenido original del Word, agregando un anexo con los resultados del cotejo.
 
-## OCR y privacidad
-PDF.js, Tesseract.js, Mammoth.js y docx.js se cargan desde CDN. Tesseract.js descarga los modelos de idioma desde jsDelivr al ejecutar OCR. Se requiere Internet. Los documentos se procesan en el navegador y no se envían a un servidor de TRANSCRIPTUM.
+## Advertencia esencial
+El cotejo de frecuencias es una herramienta de detección preliminar, no una colación crítica ni una reconstrucción lexicográfica definitiva. Las diferencias pueden deberse a OCR, variantes, índices, repeticiones, encabezados o diferencias legítimas entre fuentes. No deben corregirse automáticamente sin verificación contextual.
+
+El DOCX descargado en esta etapa es un **Word de trabajo**, no el diccionario final corregido. Se preserva el documento original y se añade un anexo; no se reescribe silenciosamente el cuerpo del diccionario. La reconstrucción de lemas, límites de entradas, referencias, griego, latín y estilos requiere etapas posteriores de segmentación, cotejo contextual y validación.
+
+## Privacidad y almacenamiento
+PDF.js, Tesseract.js, Mammoth.js, JSZip y docx.js se cargan desde CDN. Tesseract descarga modelos de idioma desde jsDelivr al necesitarlos. Los documentos se procesan localmente en el navegador; no se envían a un servidor propio de TRANSCRIPTUM. Los documentos guardados en IndexedDB permanecen en ese navegador y dispositivo.
 
 ## Límites
-Versión experimental: la comparación es léxica aproximada; la detección de entradas fusionadas no está validada. El DOCX exportado es un borrador y puede no conservar estilos complejos, tablas, imágenes ni todos los formatos. El PDF es la fuente de autoridad: revisar siempre las lecturas dudosas.
+El procesamiento de un PDF de 1822 páginas puede tardar bastante y requiere memoria disponible en el dispositivo. Conviene mantener la aplicación abierta y no cambiar de pestaña durante OCR prolongado. Todavía no hay segmentación lexicográfica validada ni corrección automática fiable de entradas fusionadas o divididas.
 
 ## Muestra K
-La muestra adjunta contiene una página escaneada tenue y una transcripción con 15 entradas. El informe de ejemplo está en `ejemplos/informe_muestra_K.txt`. No se detectaron entradas fusionadas; el corte «Kārŏ lus» se interpretó como continuidad de «Kārŏlus». Es una calibración inicial, no una validación general.
+La muestra adjunta contiene una página escaneada tenue y una transcripción con 15 entradas. El informe de ejemplo es una calibración inicial, no una validación general.
