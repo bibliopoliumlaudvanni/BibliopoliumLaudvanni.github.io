@@ -30,7 +30,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r transcriptum-engine/requirements.txt
       - name: Compile Python modules
-        run: python -m compileall -q transcriptum-engine/app
+        run: python -m compileall -q transcriptum-engine
       - name: Run tests
         working-directory: transcriptum-engine
         run: python -m unittest discover -s tests -v
