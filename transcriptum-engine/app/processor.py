@@ -10,6 +10,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from .layout import assign_blocks_to_columns
+from .ocr import ocr_pdf_page
 
 
 ProgressCallback = Callable[[int, str], None]
@@ -124,6 +125,11 @@ def extract_pdf_range(
             ordered_column_text = "\n\n".join(
                 column["text"] for column in columns if column["text"].strip()
             )
+            ocr_result = None
+            if len(text.strip()) < 30:
+                progress(5 + int(((offset - 1) / selected_total) * 80), f"OCR: preparando página {page_number}")
+                ocr_result = ocr_pdf_page(page)
+
             pages.append({
                 "page": page_number,
                 "page_size": [round(page.rect.width, 2), round(page.rect.height, 2)],
@@ -136,6 +142,8 @@ def extract_pdf_range(
                 "word_count_estimate": len(text.split()),
                 "text_layer_present": len(text.strip()) >= 30,
                 "ocr_required": len(text.strip()) < 30,
+                "ocr": ocr_result,
+                "ocr_text": ocr_result.get("text", "") if ocr_result else "",
                 "blocks": structured_blocks,
             })
             percent = 5 + int((offset / selected_total) * 80)
