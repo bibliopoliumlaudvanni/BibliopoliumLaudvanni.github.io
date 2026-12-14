@@ -88,7 +88,7 @@ async function importFiles(){
 }
 function disconnect(){token="";sessionStorage.removeItem(TOKEN_STORE);window.__transcriptumDropboxFiles=null;status("Sesión de Dropbox desconectada de este navegador.")}
 function init(){
- const key=localStorage.getItem(APPKEY_STORE)||DEFAULT_APP_KEY;if($("dbxAppKey"))$("dbxAppKey").value=key;localStorage.setItem(APPKEY_STORE,key);
+ const key=DEFAULT_APP_KEY;if($("dbxAppKey"))$("dbxAppKey").value=key;localStorage.setItem(APPKEY_STORE,key);
  if(token)status("Hay una sesión de Dropbox activa en esta pestaña. Pulsa «Buscar documentos».");
  $("dbxConnect")?.addEventListener("click",connect);
  $("dbxFind")?.addEventListener("click",findFiles);
