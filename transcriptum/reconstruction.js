@@ -63,7 +63,7 @@ function segment(paras,pdf){
 function xmlPara(t,b=false){return '<w:p><w:r>'+(b?'<w:rPr><w:b/></w:rPr>':'')+'<w:t xml:space="preserve">'+esc(t)+'</w:t></w:r></w:p>'}
 async function makeDocx(a){
  const zip=await JSZip.loadAsync(await docFile.arrayBuffer()),f=zip.file("word/document.xml");if(!f)throw Error("DOCX sin word/document.xml");
- let xml=await f.async("string"),body=xml.lastIndexOf("</w:body>");if(body<0)throw Error("No se encontró el cuerpo del Word.");
+ let xml=await f.async("string"),close=xml.lastIndexOf("</w:body>"),sect=xml.lastIndexOf("<w:sectPr"),body=sect>=0?sect:close;if(body<0)throw Error("No se encontró el cuerpo del Word.");
  const rows=[xmlPara("TRANSCRIPTUM · REGISTRO DE RECONSTRUCCIÓN",true),xmlPara("El cuerpo original se conserva íntegro. Este registro documenta límites y cotejos respaldados por coincidencia exacta de lema en el PDF; las señales dudosas no se aplican automáticamente."),xmlPara("RESUMEN",true),xmlPara("Párrafos examinados: "+a.paragraphs+" · Lemas estructurales: "+a.entries.length+" · Lemas hallados exactamente en PDF: "+a.entries.filter(x=>x.pages.length).length+" · Sin confirmación: "+a.entries.filter(x=>!x.pages.length).length),xmlPara("LEMAS ESTRUCTURALES Y PÁGINAS",true)];
  for(const e of a.entries)rows.push(xmlPara(e.lemma+" — "+(e.pages.length?"PDF p. "+e.pages.join(", "):"SIN CORRESPONDENCIA EXACTA")));
  rows.push(xmlPara("PÁRRAFOS CON POSIBLES ENTRADAS FUSIONADAS",true));
