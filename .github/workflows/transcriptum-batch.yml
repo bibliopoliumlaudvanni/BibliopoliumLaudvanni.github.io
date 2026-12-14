@@ -1,0 +1,62 @@
+name: TRANSCRIPTUM Batch Processing
+
+on:
+  workflow_dispatch:
+    inputs:
+      page_start:
+        description: "Primera página del PDF"
+        required: true
+        default: "1"
+        type: string
+      page_end:
+        description: "Última página del PDF (máximo 30 páginas por tanda)"
+        required: true
+        default: "15"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  process:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+      DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+      DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+      DROPBOX_PDF_PATH: "/Biblioporium Transcriptum/Blanquez F. Agustin. Diccionario latino-español.pdf"
+      DROPBOX_DOCX_PATH: "/Biblioporium Transcriptum/Blanquez_diccionario_A-Z_completo.docx"
+      PAGE_START: ${{ inputs.page_start }}
+      PAGE_END: ${{ inputs.page_end }}
+      TRANSCRIPTUM_OCR_LANGUAGES: "spa+lat+ell"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: engine/python-backend
+      - name: Install Tesseract and language data
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y tesseract-ocr tesseract-ocr-spa tesseract-ocr-lat tesseract-ocr-ell
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install engine dependencies
+        run: pip install -r transcriptum-engine/requirements.txt
+      - name: Validate required secrets
+        run: |
+          test -n "$DROPBOX_APP_KEY" || (echo "Missing DROPBOX_APP_KEY secret" && exit 1)
+          test -n "$DROPBOX_APP_SECRET" || (echo "Missing DROPBOX_APP_SECRET secret" && exit 1)
+          test -n "$DROPBOX_REFRESH_TOKEN" || (echo "Missing DROPBOX_REFRESH_TOKEN secret" && exit 1)
+      - name: Run selected page range
+        working-directory: transcriptum-engine
+        run: python run_dropbox_batch.py
+      - name: Upload inspection artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: transcriptum-inspection-pages-${{ inputs.page_start }}-${{ inputs.page_end }}
+          path: transcriptum-engine/run-data/output/transcriptum-inspection.json
+          if-no-files-found: error
+          retention-days: 7
