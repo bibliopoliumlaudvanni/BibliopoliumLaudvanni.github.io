@@ -1,0 +1,31 @@
+name: TRANSCRIPTUM Python Engine
+
+on:
+  push:
+    branches:
+      - engine/python-backend
+    paths:
+      - "transcriptum-engine/**"
+      - ".github/workflows/transcriptum-engine.yml"
+  pull_request:
+    paths:
+      - "transcriptum-engine/**"
+      - ".github/workflows/transcriptum-engine.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: pip install -r transcriptum-engine/requirements.txt
+      - name: Compile Python modules
+        run: python -m compileall -q transcriptum-engine/app
+      - name: Run tests
+        working-directory: transcriptum-engine
+        run: python -m unittest discover -s tests -v
