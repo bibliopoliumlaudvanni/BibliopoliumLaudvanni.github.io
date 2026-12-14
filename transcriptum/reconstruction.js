@@ -46,11 +46,11 @@ function parseDocx(xml){
  return {index:i+1,text,lemma,boldRuns,runs,heading};}).filter(p=>p.text);
 }
 function exactPages(lemma,index){const q=norm(lemma);if(!q||q.length<2)return[];const re=new RegExp("(^|[^\\p{L}\\p{N}])"+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");const found=[];for(const [page,text] of index)if(re.test(text))found.push(page);return found}
-async function extractPages(file,fp){
+async function extractPages(file,fp,pageLimit){
  // Procesamiento por bloques: se guarda cada bloque y se libera OCR/PDF.js antes de continuar.
  const bytes=new Uint8Array(await file.arrayBuffer());
  const pdf=await pdfjsLib.getDocument({data:bytes,disableAutoFetch:true,disableStream:true}).promise;
- const total=pdf.numPages,index=new Map();let worker=null,ocrPages=0,reused=0;
+ const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(pageLimit)||15)),index=new Map();let worker=null,ocrPages=0,reused=0;
  const database=await db(),pending=[];let cachedPages=new Map();
  const loadCacheChunk=async(start,end)=>{
   cachedPages=new Map();
@@ -113,7 +113,38 @@ async function extractPages(file,fp){
   try{await pdf.destroy()}catch(_){}
   database.close();
  }
- return {index,total,ocrPages,reused};
+ return {index,total,pdfTotal,ocrPages,reused};
+}
+function limitWordToPdfEnd(paras,lastPageText){
+ const pdfTokens=words(lastPageText),records=[];
+ for(let pi=0;pi<paras.length;pi++){
+  const text=paras[pi].text,re=/[\\p{L}\\p{M}\\p{N}]+(?:[-’'][\\p{L}\\p{M}\\p{N}]+)*/gu;let m;
+  while((m=re.exec(text)))records.push({word:norm(m[0]),pi,start:m.index,end:re.lastIndex});
+ }
+ if(!records.length)return {paragraphs:paras,cutoff:"no localizado"};
+ const wordList=records.map(x=>x.word);
+ let matchAt=-1,matchLength=0;
+ for(let len=Math.min(10,pdfTokens.length);len>=1;len--){
+  const suffix=pdfTokens.slice(-len);
+  for(let i=wordList.length-len;i>=0;i--){
+   let ok=true;for(let k=0;k<len;k++)if(wordList[i+k]!==suffix[k]){ok=false;break}
+   if(ok){matchAt=i+len-1;matchLength=len;break}
+  }
+  if(matchAt>=0)break;
+ }
+ if(matchAt<0){
+  for(let k=pdfTokens.length-1;k>=0&&matchAt<0;k--){
+   if(pdfTokens[k].length<4)continue;
+   for(let i=wordList.length-1;i>=0;i--)if(wordList[i]===pdfTokens[k]){matchAt=i;matchLength=1;break}
+  }
+ }
+ if(matchAt<0)return {paragraphs:paras,cutoff:"no localizado; se conservó el Word completo"};
+ const hit=records[matchAt],out=paras.slice(0,hit.pi+1).map(p=>({...p}));
+ out[out.length-1].text=out[out.length-1].text.slice(0,hit.end).trimEnd();
+ const trimRuns=(arr)=>{let remaining=out[out.length-1].text.length;return (arr||[]).map(r=>{if(remaining<=0)return null;const t=String(r.text||"");const piece=t.slice(0,remaining);remaining-=piece.length;return {...r,text:piece}}).filter(r=>r&&r.text.trim())};
+ out[out.length-1].runs=trimRuns(out[out.length-1].runs);
+ out[out.length-1].boldRuns=(out[out.length-1].runs||[]).filter(r=>r.bold);
+ return {paragraphs:out,cutoff:"coincidencia de "+matchLength+" palabra(s): "+pdfTokens.slice(-matchLength).join(" ")};
 }
 function compareEntry(text,pages,index){
  const ts=[...new Set(words(text).filter(x=>x.length>=3))];if(!ts.length||!pages.length)return {page:null,coverage:0,missing:ts.slice(0,30)};
@@ -155,14 +186,21 @@ run.onclick=async()=>{
   const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
   const paras=parseDocx(await part.async("string"));const fp=fingerprint(pdfFile);
   status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");progress(5,"Cotejo del PDF","Iniciando lectura página por página…");
-  const pdf=await extractPages(pdfFile,fp);status("Reconstruyendo mapa de límites y correspondencias…");
-  progress(92,"Segmentación de entradas","Relacionando lemas del Word con las páginas del PDF…");const seg=segment(paras,pdf);result={...seg,pdf:{total:pdf.total,ocrPages:pdf.ocrPages,reused:pdf.reused},fingerprint:fp};
-  $("stats").textContent="PDF: "+pdf.total+" páginas · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
+  const pageLimit=Math.max(1,Math.min(5000,parseInt($("pageLimit")?.value,10)||15));
+  const pdf=await extractPages(pdfFile,fp,pageLimit);
+  status("Limitando el Word al final del tramo PDF…");
+  const lastPageText=pdf.index.get(pdf.total)||"";
+  const limited=limitWordToPdfEnd(paras,lastPageText);
+  status("Reconstruyendo mapa de límites y correspondencias…");
+  progress(92,"Segmentación de entradas","PDF: "+pdf.total+" páginas · Word: hasta el cierre de la última página.");
+  const seg=segment(limited.paragraphs,pdf);
+  result={...seg,pdf:{total:pdf.total,pdfTotal:pdf.pdfTotal,ocrPages:pdf.ocrPages,reused:pdf.reused},wordCutoff:limited.cutoff,fingerprint:fp};
+  $("stats").textContent="PDF: "+pdf.total+" de "+pdf.pdfTotal+" páginas · Word limitado al final de ese tramo · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
   $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
   $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
   $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo "+e.comparison.coverage+"%":"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
   $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;
-  status("Cotejo terminado. No se aplicaron divisiones dudosas: están identificadas para reconstrucción segura.");progress(100,"Análisis y cotejo completados","Ya podés descargar el DOCX de trabajo y el informe TXT.");
+  status("Cotejo terminado hasta el límite seleccionado. "+limited.cutoff+". No se aplicaron divisiones dudosas.");progress(100,"Análisis y cotejo completados","Ya podés descargar el DOCX de trabajo y el informe TXT.");
  }catch(e){status("Error durante el procesamiento: "+(e.message||e));progress(0,"Proceso interrumpido",e.message||String(e))}
  finally{run.disabled=false}
 };
