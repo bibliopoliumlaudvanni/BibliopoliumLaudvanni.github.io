@@ -63,11 +63,43 @@ async function findFiles(){
   status("Los dos documentos están localizados. Pulsa «Importar desde Dropbox» para cargarlos en los visores.");
  }catch(e){status("Error al buscar: "+e.message)}
 }
+function ensureProgress(){
+ let wrap=$("dbxProgressWrap");
+ if(wrap)return wrap;
+ const host=$("dbxStatus");if(!host)return null;
+ wrap=document.createElement("div");wrap.id="dbxProgressWrap";wrap.style.cssText="display:none;margin-top:10px";
+ const label=document.createElement("div");label.id="dbxProgressLabel";label.style.cssText="font-size:13px;margin-bottom:5px";
+ const track=document.createElement("div");track.style.cssText="height:12px;background:#dfe5eb;border-radius:99px;overflow:hidden";
+ const bar=document.createElement("div");bar.id="dbxProgressBar";bar.style.cssText="height:100%;width:0%;background:#315d85;transition:width .15s ease";
+ track.appendChild(bar);wrap.append(label,track);host.insertAdjacentElement("afterend",wrap);return wrap;
+}
+function showProgress(name,loaded,total){
+ const wrap=ensureProgress();if(!wrap)return;
+ wrap.style.display="block";
+ const mb=n=>(n/1048576).toFixed(1)+" MB";
+ const pct=total>0?Math.min(100,loaded/total*100):null;
+ $("dbxProgressLabel").textContent=pct===null
+  ?"Descargando "+name+": "+mb(loaded)+" recibidos…"
+  :"Descargando "+name+": "+pct.toFixed(1)+"% ("+mb(loaded)+" de "+mb(total)+")";
+ $("dbxProgressBar").style.width=pct===null?"indefinido":pct.toFixed(1)+"%";
+}
 async function downloadFile(file){
  const path=file.id||file.path_lower||file.path_display;
  const r=await fetch("https://content.dropboxapi.com/2/files/download",{method:"POST",headers:{Authorization:"Bearer "+token,"Dropbox-API-Arg":JSON.stringify({path})}});
  if(!r.ok){let t="";try{t=await r.text()}catch{}throw new Error("No se pudo descargar «"+(file.name||"archivo")+"» usando "+String(path)+" ("+r.status+"): "+t.slice(0,220))}
- return await r.blob();
+ const total=Number(r.headers.get("content-length"))||Number(file.size)||0;
+ if(!r.body||!r.body.getReader){
+  const blob=await r.blob();showProgress(file.name,blob.size,total||blob.size);return blob;
+ }
+ const reader=r.body.getReader(),chunks=[];let loaded=0;
+ showProgress(file.name,0,total);
+ while(true){
+  const part=await reader.read();if(part.done)break;
+  chunks.push(part.value);loaded+=part.value.byteLength;showProgress(file.name,loaded,total);
+ }
+ const blob=new Blob(chunks,{type:file.name&&file.name.toLowerCase().endsWith(".pdf")?"application/pdf":"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+ showProgress(file.name,loaded,total||loaded);
+ return blob;
 }
 async function importFiles(){
  const f=window.__transcriptumDropboxFiles;if(!f){await findFiles();return}
@@ -85,6 +117,7 @@ async function importFiles(){
   $("docxn").textContent=f.doc.name+" · Dropbox · "+(wb.size/1048576).toFixed(1)+" MB";
   ready();
   status("¡Importación terminada! PDF y Word están cargados en TRANSCRIPTUM y listos para visualizar y cotejar.");
+  const pw=$("dbxProgressWrap");if(pw)pw.style.display="none";
  }catch(e){status("Error al importar: "+e.message)}
  finally{$("dbxImport").disabled=false}
 }
