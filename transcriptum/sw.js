@@ -1,4 +1,4 @@
-const CACHE="transcriptum-shell-v14";
+const CACHE="transcriptum-shell-v15";
 const SHELL=["./","./index.html","./manifest.webmanifest","./reconstruction.js?v=20261214-2"];
 self.addEventListener("install",event=>event.waitUntil((async()=>{const cache=await caches.open(CACHE);await cache.addAll(SHELL);await self.skipWaiting()})()));
 self.addEventListener("activate",event=>event.waitUntil((async()=>{const keys=await caches.keys();await Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)));await self.clients.claim()})()));
