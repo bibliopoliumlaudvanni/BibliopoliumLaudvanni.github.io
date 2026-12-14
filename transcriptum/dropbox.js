@@ -101,6 +101,18 @@ async function downloadFile(file){
  showProgress(file.name,loaded,total||loaded);
  return blob;
 }
+async function persistOriginal(key,blob,name,type){
+ const db=await new Promise((resolve,reject)=>{
+  const q=indexedDB.open("transcriptum-vault",1);
+  q.onupgradeneeded=()=>{if(!q.result.objectStoreNames.contains("documents"))q.result.createObjectStore("documents")};
+  q.onsuccess=()=>resolve(q.result);q.onerror=()=>reject(q.error);
+ });
+ await new Promise((resolve,reject)=>{
+  const tx=db.transaction("documents","readwrite");
+  tx.objectStore("documents").put({blob,name,size:blob.size,type,savedAt:new Date().toISOString(),source:"dropbox"},key);
+  tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);
+ });
+}
 async function importFiles(){
  const f=window.__transcriptumDropboxFiles;if(!f){await findFiles();return}
  $("dbxImport").disabled=true;
@@ -113,6 +125,9 @@ async function importFiles(){
   if(wb.size<1000)throw new Error("El Word descargado parece incompleto.");
   pdfFile=new File([pb],f.pdf.name,{type:"application/pdf"});
   docFile=new File([wb],f.doc.name,{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"});
+  status("Documentos descargados. Guardando copias locales para poder reanudar el trabajo…");
+  await persistOriginal("original-pdf-plain",pb,f.pdf.name,"application/pdf");
+  await persistOriginal("original-docx-plain",wb,f.doc.name,"application/vnd.openxmlformats-officedocument.wordprocessingml.document");
   $("pdfn").textContent=f.pdf.name+" · Dropbox · "+(pb.size/1048576).toFixed(1)+" MB";
   $("docxn").textContent=f.doc.name+" · Dropbox · "+(wb.size/1048576).toFixed(1)+" MB";
   ready();
