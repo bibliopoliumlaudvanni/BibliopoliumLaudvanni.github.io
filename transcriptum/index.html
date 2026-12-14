@@ -33,6 +33,23 @@ async function vaultDelete(){const db=await vaultDb();return new Promise((resolv
 $("vaultSave").onclick=async()=>{if(!vaultPdf){$("vaultStatus").textContent="Primero selecciona el PDF original.";return}try{$("vaultSave").disabled=true;$("vaultStatus").textContent="Guardando el PDF en la carpeta local…";if(navigator.storage?.persist)await navigator.storage.persist();await vaultPut({blob:vaultPdf,name:vaultPdf.name,size:vaultPdf.size,type:vaultPdf.type,savedAt:new Date().toISOString()});$("vaultStatus").textContent="PDF guardado correctamente: "+vaultPdf.name+" · "+(vaultPdf.size/1024/1024).toFixed(1)+" MB. Ya puedes volver a abrirlo desde aquí."}catch(e){$("vaultStatus").textContent="No se pudo guardar: "+e.message+". Puede faltar espacio en el dispositivo."}finally{$("vaultSave").disabled=false}};
 $("vaultOpen").onclick=async()=>{try{$("vaultOpen").disabled=true;$("vaultStatus").textContent="Buscando el PDF en la carpeta local…";const item=await vaultGet();if(!item)throw new Error("Todavía no hay un PDF guardado.");pdfFile=new File([item.blob],item.name,{type:item.type||"application/pdf"});$("pdfn").textContent=item.name+" · carpeta local de TRANSCRIPTUM";$("pdf").value="";ready();$("vaultStatus").textContent="PDF abierto y listo para el análisis."}catch(e){$("vaultStatus").textContent=e.message}finally{$("vaultOpen").disabled=false}};
 $("vaultDelete").onclick=async()=>{if(!confirm("¿Eliminar el PDF guardado en la carpeta local de TRANSCRIPTUM?"))return;try{await vaultDelete();$("vaultStatus").textContent="PDF eliminado de la carpeta local.";pdfFile=null;$("pdfn").textContent="";ready()}catch(e){$("vaultStatus").textContent="No se pudo eliminar: "+e.message}};
+async function refreshVaultStatus(){
+ try{
+  const pdf=await vaultGet();
+  $("vaultStatus").textContent=pdf
+   ?"PDF encontrado en esta carpeta: "+pdf.name+" · "+(pdf.size/1024/1024).toFixed(1)+" MB. Pulsa «Abrir PDF guardado» para usarlo."
+   :"No se encontró un PDF guardado en este navegador.";
+  const db=await vaultDb();
+  const word=await new Promise((resolve,reject)=>{const q=db.transaction(VAULT_STORE).objectStore(VAULT_STORE).get(VAULT_DOCX_KEY);q.onsuccess=()=>resolve(q.result||null);q.onerror=()=>reject(q.error)});
+  $("vaultDocxStatus").textContent=word
+   ?"Word encontrado en esta carpeta: "+word.name+" · "+(word.size/1024/1024).toFixed(1)+" MB. Pulsa «Abrir Word guardado» para usarlo."
+   :"No se encontró un Word guardado en este navegador.";
+ }catch(e){
+  $("vaultStatus").textContent="No se pudo comprobar el almacenamiento local: "+e.message;
+  $("vaultDocxStatus").textContent="No se pudo comprobar el almacenamiento local.";
+ }
+}
+refreshVaultStatus();
 pdfjsLib.GlobalWorkerOptions.workerSrc="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
 function ready(){$("run").disabled=!(pdfFile&&docFile)}
 $("pdf").onchange=e=>{pdfFile=e.target.files[0]||null;$("pdfn").textContent=pdfFile?.name||"";ready()};
