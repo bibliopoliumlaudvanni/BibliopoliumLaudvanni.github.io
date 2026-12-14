@@ -46,7 +46,7 @@ function parseDocx(xml){
  return {index:i+1,text,lemma,boldRuns,runs,heading};}).filter(p=>p.text);
 }
 function exactPages(lemma,index){const q=norm(lemma);if(!q||q.length<2)return[];const re=new RegExp("(^|[^\\p{L}\\p{N}])"+q.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")+"($|[^\\p{L}\\p{N}])","u");const found=[];for(const [page,text] of index)if(re.test(text))found.push(page);return found}
-async function extractPages(file,fp,pageLimit){
+async function extractPages(file,fp,startPage,endPage){
  // Procesamiento por bloques: se guarda cada bloque y se libera OCR/PDF.js antes de continuar.
  // PDF.js recibe el documento por rangos desde el Blob: evita copiar los ~100 MB completos a RAM.
  const initialLength=Math.min(file.size,65536),initialData=new Uint8Array(await file.slice(0,initialLength).arrayBuffer());
@@ -60,7 +60,7 @@ async function extractPages(file,fp,pageLimit){
  const loadingTask=pdfjsLib.getDocument({range:transport,rangeChunkSize:65536,disableAutoFetch:true,disableStream:true});
  transport.transportReady();
  const pdf=await loadingTask.promise;
- const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(pageLimit)||15)),index=new Map();activePdfBytes=Math.ceil(file.size*(total/pdfTotal));updateProgressMeta(5);let worker=null,ocrPages=0,reused=0;
+ const pdfTotal=pdf.numPages,total=Math.max(1,Math.min(pdfTotal,Number(endPage)||15)),start=Math.max(1,Math.min(total,Number(startPage)||1)),index=new Map();activePdfBytes=Math.ceil(file.size*(total/pdfTotal));updateProgressMeta(5);let worker=null,ocrPages=0,reused=0;
  const database=await db(),pending=[];let cachedPages=new Map();
  const loadCacheChunk=async(start,end)=>{
   cachedPages=new Map();
@@ -188,16 +188,15 @@ async function makeDocx(a){
  xml=xml.slice(0,body)+rows.join("")+xml.slice(body);zip.file("word/document.xml",xml);
  return zip.generateAsync({type:"blob",mimeType:"application/vnd.openxmlformats-officedocument.wordprocessingml.document",compression:"DEFLATE"});
 }
-run.onclick=async()=>{
+async function startAnalysis(startPage,endPage){
  if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
  run.disabled=true;dl.disabled=rep.disabled=true;activePdfBytes=0;startedAt=Date.now();lastProgress=0;lastProgressAt=startedAt;progressRate=0;progress(1,"Preparando análisis","Abriendo los dos documentos…");
  try{
   status("Leyendo estructura XML del DOCX…");progress(3,"Lectura del Word","Analizando párrafos, estilos y negritas…");
   const z=await JSZip.loadAsync(await docFile.arrayBuffer()),part=z.file("word/document.xml");if(!part)throw Error("No se encontró document.xml");
   const paras=parseDocx(await part.async("string"));const fp=fingerprint(pdfFile);
-  status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");progress(5,"Cotejo del PDF","Iniciando lectura página por página…");
-  const pageLimit=Math.max(1,Math.min(5000,parseInt($("pageLimit")?.value,10)||15));
-  const pdf=await extractPages(pdfFile,fp,pageLimit);
+  status("Cotejando PDF por páginas. El progreso se conserva para reanudar…");progress(5,"Cotejo del PDF","Tramo solicitado: páginas "+startPage+"–"+endPage+". Se reutilizarán las páginas anteriores guardadas.");
+  const pdf=await extractPages(pdfFile,fp,startPage,endPage);
   status("Limitando el Word al final del tramo PDF…");
   const lastPageText=pdf.index.get(pdf.total)||"";
   const limited=limitWordToPdfEnd(paras,lastPageText);
@@ -205,16 +204,32 @@ run.onclick=async()=>{
   status("Reconstruyendo mapa de límites y correspondencias…");
   progress(92,"Segmentación de entradas","PDF: "+pdf.total+" páginas · Word: hasta el cierre de la última página.");
   const seg=segment(limited.paragraphs,pdf);
-  result={...seg,pdf:{total:pdf.total,pdfTotal:pdf.pdfTotal,ocrPages:pdf.ocrPages,reused:pdf.reused},wordCutoff:limited.cutoff,fingerprint:fp};
-  $("stats").textContent="PDF: "+pdf.total+" de "+pdf.pdfTotal+" páginas · Word hasta: "+limited.cutoff+" · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
+  result={...seg,pdf:{total:pdf.total,pdfTotal:pdf.pdfTotal,startPage:Number(startPage)||1,ocrPages:pdf.ocrPages,reused:pdf.reused},wordCutoff:limited.cutoff,fingerprint:fp};
+  try{localStorage.setItem("transcriptum-checkpoint:"+fp,String(pdf.total));localStorage.setItem("transcriptum-last-range:"+fp,JSON.stringify({start:Number(startPage)||1,end:pdf.total,savedAt:Date.now()}))}catch(_){}
+  $("stats").textContent="PDF: páginas "+startPage+"–"+pdf.total+" (de "+pdf.pdfTotal+") · Word hasta: "+limited.cutoff+" · OCR nuevas: "+pdf.ocrPages+" · páginas recuperadas: "+pdf.reused+" · párrafos: "+seg.paragraphs+" · lemas: "+seg.entries.length+" · posibles fusiones: "+seg.multi.length+" · sin lema inicial: "+seg.unmarked.length;
   $("pt").textContent="Cotejo página por página completado. El índice de páginas quedó guardado localmente para reanudar sin repetir trabajo.";
   $("wt").textContent="Word analizado desde word/document.xml. No se convirtió a texto plano para reconstruir la estructura; los estilos originales permanecen intactos.";
   $("issues").textContent=["LEMAS",...seg.entries.map(e=>e.lemma+" → "+(e.pages.length?"PDF p. "+e.pages.join(", ")+" · cotejo "+e.comparison.coverage+"%":"SIN CONFIRMACIÓN")), "", "POSIBLES FUSIONES",...seg.multi.map(p=>"Párrafo "+p.index+": "+p.candidates.map(c=>c.lemma+" ("+(c.pages.length?"confirmado en PDF":"sin cotejo")+")").join(" / ")), "", "PÁRRAFOS SIN LEMA INICIAL: "+seg.unmarked.length].join("\n");
   $("out").classList.remove("hidden");dl.disabled=rep.disabled=false;
-  status("Cotejo terminado hasta el límite seleccionado. "+limited.cutoff+". No se aplicaron divisiones dudosas.");progress(100,"Análisis y cotejo completados","Ya podés descargar el DOCX de trabajo y el informe TXT.");
+  status("Cotejo terminado hasta la página "+pdf.total+". "+limited.cutoff+". No se aplicaron divisiones dudosas.");progress(100,"Análisis y cotejo completados","Tramo "+startPage+"–"+pdf.total+" guardado. La próxima tanda podrá continuar desde la página "+(pdf.total+1)+".");
  }catch(e){status("Error durante el procesamiento: "+(e.message||e));progress(0,"Proceso interrumpido",e.message||String(e))}
  finally{run.disabled=false}
-};
+}
+ function checkpointFor(file){try{return Number(localStorage.getItem("transcriptum-checkpoint:"+fingerprint(file))||0)}catch(_){return 0}}
+ function openRangeDialog(){
+  if(!pdfFile||!docFile){status("Importa o abre el PDF y el Word originales.");return}
+  const dlg=$("rangeDialog"),from=$("rangeFrom"),to=$("rangeTo"),last=checkpointFor(pdfFile),start=last+1;
+  $("rangePrompt").textContent=last>0?"La última tanda guardada terminó en la página "+last+". ¿Seguimos desde la página "+start+"?":"Todavía no hay una tanda completada. ¿Hasta qué página del PDF querés analizar?";
+  from.value=String(start);to.min=String(start);to.value=String(start+14);
+  try{const saved=JSON.parse(localStorage.getItem("transcriptum-last-range:"+fingerprint(pdfFile))||"null");if(saved&&saved.end>=start)to.value=String(saved.end)}catch(_){}
+  dlg.showModal();
+ }
+ run.onclick=openRangeDialog;
+ $("rangeCancel").onclick=()=>$("rangeDialog").close();
+ $("rangeConfirm").onclick=async()=>{
+  const start=Math.max(1,parseInt($("rangeFrom").value,10)||1),end=Math.max(start,Math.min(5000,parseInt($("rangeTo").value,10)||start));
+  $("rangeDialog").close();run.disabled=true;await startAnalysis(start,end);
+ };
 dl.onclick=async()=>{if(!result)return;dl.disabled=true;try{status("Generando DOCX con el original preservado y el registro estructural…");progress(96,"Preparando exportación","Construyendo el documento Word…");const b=await makeDocx(result);save(b,docFile.name.replace(/\.docx$/i,"")+"_TRANSCRIPTUM_reconstruccion.docx");status("DOCX generado. El original y sus estilos se conservan; el registro separa coincidencias comprobadas de casos pendientes.");progress(100,"Exportación terminada","El Word de trabajo se descargó correctamente.")}catch(e){status("Error al generar DOCX: "+e.message)}finally{dl.disabled=false}};
 rep.onclick=async()=>{if(!result)return;rep.disabled=true;try{const a=result,zip=new JSZip(),header=["TRANSCRIPTUM · RECONSTRUCCIÓN Y COTEJO","PDF: "+pdfFile.name,"WORD: "+docFile.name,"Páginas PDF: "+a.pdf.total,"OCR nuevas: "+a.pdf.ocrPages,"Páginas recuperadas: "+a.pdf.reused,"Párrafos Word: "+a.paragraphs,"Lemas detectados: "+a.entries.length,"Posibles fusiones: "+a.multi.length,"Párrafos sin lema inicial: "+a.unmarked.length].join("\n");zip.file("00_LEEME.txt",header+"\n\nEl informe se divide en archivos numerados para evitar límites de tamaño. El JSON contiene todos los datos estructurados.\n");zip.file("datos_completos.json",JSON.stringify({pdf:{name:pdfFile.name,...a.pdf},word:docFile.name,paragraphs:a.paragraphs,entries:a.entries,multipleBoldParagraphs:a.multi,paragraphsWithoutInitialLemma:a.unmarked},null,2));const groups=(items,size)=>{const out=[];for(let i=0;i<items.length;i+=size)out.push(items.slice(i,i+size));return out};groups(a.entries,150).forEach((g,i)=>zip.file("lemas_"+String(i+1).padStart(3,"0")+".txt",g.map(e=>["Párrafo: "+e.index,"Lema: "+e.lemma,"Páginas PDF: "+(e.pages.join(", ")||"SIN CONFIRMACIÓN"),"Coincidencia textual aproximada: "+(e.comparison?.coverage??0)+"%","Términos no localizados: "+(e.comparison?.missing||[]).join(", "),"Texto íntegro: "+e.text,""].join("\n")).join("\n")));groups(a.multi,100).forEach((g,i)=>zip.file("posibles_fusiones_"+String(i+1).padStart(3,"0")+".txt",g.map(p=>["Párrafo: "+p.index,"Candidatos: "+p.candidates.map(x=>x.lemma+" (PDF: "+x.pages.join(", ")+")").join(" | "),"Texto íntegro: "+p.text,""].join("\n")).join("\n")));groups(a.unmarked,150).forEach((g,i)=>zip.file("parrafos_sin_lema_"+String(i+1).padStart(3,"0")+".txt",g.map(p=>"Párrafo "+p.index+"\n"+p.text).join("\n\n")));const blob=await zip.generateAsync({type:"blob",compression:"DEFLATE"});save(blob,"TRANSCRIPTUM_informe_completo.zip");status("Informe completo descargado en ZIP. Incluye todos los bloques TXT y los datos JSON.");}catch(e){status("No se pudo generar el paquete de informes: "+e.message)}finally{rep.disabled=false}};
 })();
