@@ -11,7 +11,6 @@ const FOLDER="/Biblioporium Transcriptum";
 const PDF_NAME="Blanquez F. Agustin. Diccionario latino-español.pdf";
 const DOCX_NAME="Blanquez_diccionario_A-Z_completo.docx";
 const REDIRECT=location.origin+location.pathname;
-const enc=btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 let token=sessionStorage.getItem(TOKEN_STORE)||"";
 function status(s){const n=$("dbxStatus");if(n)n.textContent=s}
 function b64url(bytes){let s="";bytes.forEach(x=>s+=String.fromCharCode(x));return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
