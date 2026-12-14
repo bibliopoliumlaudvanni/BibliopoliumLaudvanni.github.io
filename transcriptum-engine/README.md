@@ -55,3 +55,15 @@ El objetivo cambia a GitHub Actions bajo demanda para evitar un servidor de pago
 3. Implementar alineación por lemas y secuencias.
 4. Reconstruir el DOCX conservando estilos y estructura.
 5. Integrar la interfaz web mediante autenticación segura.
+
+
+## Ejecución manual por GitHub Actions (fase de inspección)
+
+Se agregó el workflow `.github/workflows/transcriptum-batch.yml`. Una ejecución manual recibe un rango de 1 a 30 páginas, obtiene un token temporal de Dropbox mediante OAuth refresh token, descarga los dos documentos desde Dropbox, procesa una página por vez y publica `transcriptum-inspection.json` como artefacto de GitHub Actions durante 7 días.
+
+Antes de ejecutarlo deben configurarse estos secretos del repositorio:
+- `DROPBOX_APP_KEY`
+- `DROPBOX_APP_SECRET`
+- `DROPBOX_REFRESH_TOKEN`
+
+Los secretos nunca se escriben en el código ni se muestran en los logs. Esta fase entrega una inspección estructurada, no el DOCX reconstruido. La autenticación Dropbox y las rutas deben validarse con los documentos reales antes del primer lote productivo.
