@@ -4,7 +4,7 @@ Backend independiente para procesar el diccionario por tandas sin ejecutar OCR p
 
 ## Estado actual
 
-**Etapa 0.2 — infraestructura, extracción estructurada y geometría experimental de columnas.**
+**Etapa 0.3 — OCR Tesseract por página y ejecución preparada para GitHub Actions.**
 
 Incluye:
 - API FastAPI para recibir un PDF y un DOCX.
@@ -13,13 +13,13 @@ Incluye:
 - Extracción de texto y bloques del PDF con PyMuPDF.
 - Estimación geométrica experimental de columnas a partir de los espacios en blanco entre bloques; separa bloques que abarcan el ancho de página y conserva tanto el texto PDF original como el texto agrupado por columna.
 - Lectura de párrafos, tablas y formato básico de runs del Word con python-docx.
-- Informe JSON descargable de inspección.
+- OCR Tesseract bajo demanda para páginas sin capa de texto, con palabras, coordenadas y confianza media.\n- Informe JSON de inspección.
 
 La estimación de columnas todavía debe calibrarse contra páginas reales del diccionario; no se considera validada para reconstrucción automática.
 
 Todavía NO incluye:
 - Detección validada con el PDF original de las tres columnas (la heurística geométrica actual es experimental y necesita calibración con páginas reales).
-- OCR Surya / PaddleOCR.
+- OCR todavía pendiente de calibración con páginas escaneadas reales; Tesseract es el primer motor de referencia.
 - Alineación lexicográfica PDF–Word.
 - Corrección automática ni generación del Word reconstruido.
 
@@ -44,9 +44,9 @@ Los documentos, SQLite y resultados se guardan bajo `TRANSCRIPTUM_DATA_DIR` (por
 
 Las rutas de carga, estado y descarga requieren `X-API-Key`. No se debe insertar la clave privada del servidor en JavaScript público. La integración con la interfaz necesitará autenticación de usuario segura antes de habilitar cargas desde GitHub Pages.
 
-## Despliegue
+## Ejecución sin servidor permanente
 
-La configuración de Render está en el `render.yaml` de la raíz del repositorio. El plan de cómputo y el disco persistente tienen costo; revisar el precio final en Render antes de crear el servicio.
+El objetivo cambia a GitHub Actions bajo demanda para evitar un servidor de pago encendido permanentemente. La conexión segura con Dropbox, la retención de archivos y la descarga del DOCX final todavía deben implementarse.
 
 ## Próximas etapas
 
